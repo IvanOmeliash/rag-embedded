@@ -1,5 +1,5 @@
 runs/
-corpus/
+/corpus/
 data/
 .venv/
 __pycache__/

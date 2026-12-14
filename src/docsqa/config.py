@@ -57,9 +57,28 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
+class TargetSubstitutions(BaseModel):
+    """config/target_substitutions.yaml — neutral mapping for {IDF_TARGET_*} keys.
+
+    ``IDF_TARGET_NAME`` is special-cased in the parser (decision 12) and must not appear
+    here. Unknown top-level keys are rejected.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    mapping: dict[str, str]
+
+
 def load_corpus_config(path: Path | str) -> CorpusConfig:
     return CorpusConfig(**_load_yaml(Path(path)))
 
 
 def load_default_config(path: Path | str) -> DefaultConfig:
     return DefaultConfig(**_load_yaml(Path(path)))
+
+
+def load_target_substitutions(path: Path | str) -> TargetSubstitutions:
+    cfg = TargetSubstitutions(**_load_yaml(Path(path)))
+    if "IDF_TARGET_NAME" in cfg.mapping:
+        raise ValueError("IDF_TARGET_NAME is handled by the parser (decision 12), remove it")
+    return cfg
