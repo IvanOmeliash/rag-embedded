@@ -1,0 +1,11 @@
+# Pinned corpus source (memory-bank/decisions.md, decision 10).
+# The corpus itself is NOT committed; `docsqa fetch` restores it into corpus/ (gitignored).
+repo_url: https://github.com/espressif/esp-idf.git
+tag: v6.1.1
+commit: 051e4c4eb20346e043cdd47bc388fde75ff8af63
+sparse_paths:
+  - docs/en/get-started
+  - docs/en/api-guides
+  - docs/en/api-reference/peripherals
+license_name: Apache-2.0
+license_file: LICENSE

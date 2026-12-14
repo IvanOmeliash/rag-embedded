@@ -1,0 +1,11 @@
+# Default run configuration. Placeholders are marked PLACEHOLDER and are tuned in later stages.
+llm:
+  model: qwen3:4b
+  think: false # qwen3 "thinking" mode; config flag, default off, recorded in every run
+embedder: bge-m3 # PLACEHOLDER: bge-m3 vs nomic-embed-text compared in Stage 6
+chunking: heading # PLACEHOLDER: heading / heading+overlap / fixed-256 decided in Stage 2
+retriever: vector # PLACEHOLDER: vector / bm25 / hybrid RRF in Stage 3
+retrieval_depth: 20 # FIXED retrieval depth for all retrieval metrics (decision 3)
+context_budget_tokens: 2048 # PLACEHOLDER: in TOKENS not chunks; tuned only on final configs (decision 3)
+seed: 42
+ollama_host: http://localhost:11434

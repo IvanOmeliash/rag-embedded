@@ -1,0 +1,9 @@
+runs/
+corpus/
+data/
+.venv/
+__pycache__/
+.chroma/
+*.egg-info/
+.ruff_cache/
+.pytest_cache/
