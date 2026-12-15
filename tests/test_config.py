@@ -27,6 +27,9 @@ def test_repo_config_files_load():
     assert default.llm.model == "qwen3:4b"
     assert default.llm.think is False
     assert default.embedder == "bge-m3"
+    assert default.chunking.strategy == "heading"
+    assert default.chunking.heading_prefix is True
+    assert default.chunking.dedup is True
     assert default.retriever == "vector"
     assert default.retrieval_depth == 20
     assert default.context_budget_tokens > 0

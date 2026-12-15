@@ -34,6 +34,59 @@ class LlmConfig(BaseModel):
     think: bool  # qwen3 "thinking" flag; default off; recorded in every run (techContext.md)
 
 
+class ChunkingConfig(BaseModel):
+    """Chunking section of config/default.yaml (Stage 2c).
+
+    ``max_tokens``/``overlap_tokens`` may be omitted (None) and are then resolved from the
+    per-strategy presets in STRATEGY_PRESETS (explicit values always win).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    strategy: str = "heading"  # heading | heading_overlap | fixed
+    max_tokens: int | None = None
+    overlap_tokens: int | None = None
+    heading_prefix: bool = True
+    dedup: bool = True
+
+
+STRATEGY_PRESETS: dict[str, dict[str, int]] = {
+    "heading": {"max_tokens": 400, "overlap_tokens": 0},
+    "heading_overlap": {"max_tokens": 400, "overlap_tokens": 50},
+    "fixed": {"max_tokens": 256, "overlap_tokens": 0},
+}
+STRATEGIES = tuple(STRATEGY_PRESETS)
+
+
+class ResolvedChunking(BaseModel):
+    """ChunkingConfig with presets applied."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    strategy: str
+    max_tokens: int
+    overlap_tokens: int
+    heading_prefix: bool
+    dedup: bool
+
+
+def resolve_chunking(cfg: ChunkingConfig) -> ResolvedChunking:
+    if cfg.strategy not in STRATEGY_PRESETS:
+        raise ValueError(
+            f"unknown chunking strategy {cfg.strategy!r}; expected one of {STRATEGIES}"
+        )
+    preset = STRATEGY_PRESETS[cfg.strategy]
+    return ResolvedChunking(
+        strategy=cfg.strategy,
+        max_tokens=cfg.max_tokens if cfg.max_tokens is not None else preset["max_tokens"],
+        overlap_tokens=(
+            cfg.overlap_tokens if cfg.overlap_tokens is not None else preset["overlap_tokens"]
+        ),
+        heading_prefix=cfg.heading_prefix,
+        dedup=cfg.dedup,
+    )
+
+
 class DefaultConfig(BaseModel):
     """config/default.yaml — default run configuration."""
 
@@ -41,7 +94,7 @@ class DefaultConfig(BaseModel):
 
     llm: LlmConfig
     embedder: str  # placeholder for now (bge-m3 vs nomic-embed-text compared later)
-    chunking: str  # placeholder; chunking strategies decided in Stage 2
+    chunking: ChunkingConfig
     retriever: str  # placeholder; vector / bm25 / rrf in Stage 3
     retrieval_depth: int  # FIXED at 20 for all retrieval metrics (decision 3)
     context_budget_tokens: int  # PLACEHOLDER: in tokens, tuned only on final configs (decision 3)

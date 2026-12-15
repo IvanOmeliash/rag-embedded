@@ -44,16 +44,98 @@ def discover_chip_roles(texts: Iterable[str]) -> set[str]:
     return roles
 
 
-def apply_substitutions(
-    text: str, mapping: dict[str, str]
-) -> tuple[str, dict[str, int], int]:
-    """Replace ``{IDF_TARGET_*}`` keys. Returns (text, substitution counts, complex-left count).
+_PLACEHOLDER_RE = re.compile(r"not\s+updated|needs?\s+to\s+be\s+updated", re.IGNORECASE)
+_COMPLEX_PART_RE = re.compile(
+    r'^\s*(?P<label>[^=]+?)\s*=\s*(?:"(?P<dq>[^"]*)"|\'(?P<sq>[^\']*)\'|(?P<bare>[^,]+?))\s*$'
+)
 
-    ``IDF_TARGET_NAME`` always maps to the neutral placeholder (decision 12); other keys use
-    ``mapping`` (config/target_substitutions.yaml); unmapped keys are left as-is and counted.
-    Complex ``{KEY:...}`` substitutions are left as-is and counted.
+
+def _split_top_level(s: str) -> list[str]:
+    """Split on commas that are not inside quotes."""
+    parts, cur, quote = [], [], None
+    for ch in s:
+        if quote:
+            cur.append(ch)
+            if ch == quote:
+                quote = None
+            continue
+        if ch in "\"'":
+            quote = ch
+            cur.append(ch)
+        elif ch == ",":
+            parts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    parts.append("".join(cur))
+    return parts
+
+
+def render_complex_substitution(form: str) -> tuple[str, bool]:
+    """Render one complex `{KEY:...}` form per decision 15.
+
+    Returns (rendered, left_untouched). Labels are kept verbatim (incl. comma groups);
+    placeholder values are dropped; if every value is a placeholder the original form is
+    returned untouched and flagged.
+    """
+    inner = form[1:-1]  # strip { }
+    _key, _, rest = inner.partition(":")
+    # merge comma-separated label groups: a part without "=" is a leading label of the
+    # NEXT part (e.g. "esp32s2, esp32s3 = ..." splits into " esp32s2" + ' esp32s3 = "..."')
+    raw_parts = _split_top_level(rest)
+    parts: list[str] = []
+    pending = ""
+    for part in raw_parts:
+        if "=" not in part:
+            pending = f"{pending},{part}" if pending else part
+        else:
+            parts.append(f"{pending},{part}" if pending else part)
+            pending = ""
+    entries: list[tuple[str, str]] = []  # (label verbatim, value unquoted)
+    for part in parts:
+        m = _COMPLEX_PART_RE.match(part)
+        if not m:
+            return form, True  # unparseable -> leave untouched
+        label = m.group("label").strip()
+        value = (
+            m.group("dq")
+            if m.group("dq") is not None
+            else (m.group("sq") if m.group("sq") is not None else (m.group("bare") or "").strip())
+        )
+        entries.append((label, value))
+    kept = [(label, value) for label, value in entries if not _PLACEHOLDER_RE.search(value)]
+    if not kept:
+        return form, True  # all placeholders -> untouched, counted
+    default = next((v for label, v in kept if label.lower() == "default"), None)
+    overrides = [f"{label}: {value}" for label, value in kept if label.lower() != "default"]
+    if default is not None:
+        return f"{default} ({'; '.join(['default'] + overrides)})", False
+    return f"({'; '.join(overrides)})", False
+
+
+def apply_substitutions(text: str, mapping: dict[str, str]) -> tuple[str, dict[str, int], int, int]:
+    """Replace ``{IDF_TARGET_*}`` keys. Returns (text, counts, complex_left, complex_rendered).
+
+    ``IDF_TARGET_NAME`` always maps to the neutral placeholder (decision 12); other simple keys
+    use ``mapping`` (config/target_substitutions.yaml); unmapped keys are left as-is and
+    counted. Complex ``{KEY:...}`` forms are rendered per decision 15 (all values), or left
+    as-is and counted when every value is a placeholder.
     """
     counts: dict[str, int] = {}
+    complex_left = 0
+    complex_rendered = 0
+
+    def repl_complex(m: re.Match) -> str:
+        nonlocal complex_left, complex_rendered
+        form = m.group(0)
+        key = form[1:].split(":", 1)[0]
+        counts[key] = counts.get(key, 0) + 1
+        rendered, untouched = render_complex_substitution(form)
+        if untouched:
+            complex_left += 1
+        else:
+            complex_rendered += 1
+        return rendered
 
     def repl(m: re.Match) -> str:
         key = m.group(1)
@@ -62,9 +144,9 @@ def apply_substitutions(
             return TARGET_NAME_PLACEHOLDER
         return mapping.get(key, m.group(0))
 
-    out = SIMPLE_SUB_RE.sub(repl, text)
-    complex_left = len(COMPLEX_SUB_RE.findall(out))
-    return out, counts, complex_left
+    out = COMPLEX_SUB_RE.sub(repl_complex, text)
+    out = SIMPLE_SUB_RE.sub(repl, out)
+    return out, counts, complex_left, complex_rendered
 
 
 def strip_inline(text: str, chip_roles: frozenset[str] | set[str] = frozenset()) -> str:
@@ -95,9 +177,11 @@ def strip_inline(text: str, chip_roles: frozenset[str] | set[str] = frozenset())
     return t
 
 
-def clean_text(raw: str, mapping: dict[str, str], chip_roles: set[str]) -> tuple[str, dict[str, int], int]:
+def clean_text(
+    raw: str, mapping: dict[str, str], chip_roles: set[str]
+) -> tuple[str, dict[str, int], int, int]:
     """Substitute chip keys, strip inline markup, and join wrapped lines with single spaces."""
-    substituted, counts, complex_left = apply_substitutions(raw, mapping)
+    substituted, counts, complex_left, complex_rendered = apply_substitutions(raw, mapping)
     stripped = strip_inline(substituted, chip_roles)
     text = re.sub(r"\s*\n\s*", " ", stripped).strip()
-    return text, counts, complex_left
+    return text, counts, complex_left, complex_rendered

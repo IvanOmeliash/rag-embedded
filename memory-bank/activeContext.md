@@ -1,6 +1,8 @@
 # Active context
 
-Current stage: 2b (RST parser with exact char ranges). Next step: 2c chunking + `docsqa ingest`.
+Current stage: 2c in progress (chunking + `docsqa ingest`). Next step: finish chunking strategies + ingest on the real corpus, then Stage 3 (Chroma + BM25 index and retrievers).
+
+2b verified: fidelity dumps OK, 0 warnings after heading-eligibility fix, 43 include-derived sections in 7 files, 39.1% duplicated chars (decision 13 expand-every-variant), 54 complex substitutions pending policy decision (now decision 15). Parser policies and numbers in docs/stage2-parser.md.
 
 Stage 0 answers (see docs/stage0-recon.md): tag v6.1.1 @ 051e4c4eb20346e043cdd47bc388fde75ff8af63, Apache-2.0; sparse checkout breaks zero `.. include::` (36/36 resolve inside the three folders); doxygen-generated files are NOT in sources (0 doxygen directives; 172 `include-build-file` targets are build-generated and missing).
 

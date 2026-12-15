@@ -44,10 +44,10 @@ sparse folders; 69 .inc reached via include expansion only).
 ## Real-corpus numbers (scripts/parse_report.py, scripts/check_parse_invariants.py)
 
 ```
-parsed 197 files, 2853 sections, 9503 blocks
+parsed 197 files, 2819 sections, 9546 blocks
 all invariants hold: 0 violations
-blocks by kind: {'paragraph': 6830, 'list': 1352, 'code': 985, 'table': 336}
-source chars: 3106584, chars kept in blocks: 2583002, coverage: 0.831
+blocks by kind: {'paragraph': 6839, 'list': 1375, 'code': 985, 'table': 347}
+source chars: 3106584, chars kept in blocks: 2584739, coverage: 0.832
 coverage per folder: api-guides 0.805, api-reference 0.825, get-started 1.527
   (get-started > 1.0 because start-project.rst is included by 3 files — included text is
    counted as kept in each includer while source chars count the includer file only)
@@ -58,14 +58,37 @@ includes expanded: 38 sites; include options: start-after 23, end-before 20
 substitutions: IDF_TARGET_NAME 754 -> 'ESP32-series chip'; 71 other keys -> '[KEY]';
   complex {IDF_TARGET_*:...} left as-is: 54; unmapped: none
 chip roles: esp32, esp32c2, esp32c3, esp32h2, esp32p4, esp32s2, esp32s3
-warnings: 56 total, all "heading underline too short" false positives from code/log lines
-  (e.g. 'void app_main(void) {' followed by a short dash line inside a code block)
-10 lowest-coverage files are index.rst toctree stubs (0.000-0.072), as expected
+warnings: 0 (after the heading-eligibility fix below)
+10 lowest-coverage files are index.rst toctree stubs, as expected
 ```
+
+Heading detection runs on an eligibility mask (`_compute_eligible`): lines inside
+code/literal bodies, list items, tables, comments and non-`only`/admonition directive
+bodies can never be headings. Before this fix, 56 "underline too short" warnings fired on
+code/log lines (e.g. a boot-log line followed by `...`), and 34 phantom sections were
+silently created inside code blocks (2819 vs 2853 sections after the fix). Regression test:
+`tests/fixtures/rst/code_trap.rst`.
 
 Range sanity (seed 0): 5 random sections' `text[char_start:char_end][:200]` start exactly at the
 heading line and cover the body; blocks from included files have range == the include
 directive line (e.g. `[901:938]` = `.. include:: eim-gui-activate-env.rst`).
+
+## Stage 2c additions (Part A)
+
+- Decision 15 implemented: complex `{KEY:default="v", chipA="x", ...}` forms render with ALL
+  values as `v (default; chipA: x; chipB: y)`; override labels kept verbatim (incl. comma
+  groups like `esp32s2, esp32s3`); placeholder values ("Not Updated!", "[NEEDS TO BE
+  UPDATED]") dropped; all-placeholder forms left untouched and counted. Real corpus:
+  53 rendered, 1 left as-is.
+- list-table cells: leading `.. centered::` (and any `.. name::`) residue stripped. Corpus-wide
+  noise scan of all 9546 block texts afterwards: 0 leftover `.. name::` lines; 161 leftover
+  role fragments (mostly figure options `:align:`/`:alt:`/`:scale:` leaking from dropped
+  figure bodies inside list items, plus `:header-rows:`/`:widths:` from list-table options,
+  `:example:`, `:idf:`); 229 leftover `{...}` fragments (mostly `{COMPONENT_TARGET}` etc.
+  inside VERBATIM code blocks — expected — plus `%{r}` log formats and 1 unsubstituted
+  `{IDF_TARGET_NAME}` inside a note). Reported only, not fixed (per task scope).
+- `PARSER_VERSION = "2c.1"` in `src/docsqa/corpus/rst.py`, written into every ingest
+  `meta.json`.
 
 ## Known limitations
 

@@ -18,10 +18,20 @@ from pathlib import Path
 from docsqa.corpus.inline import clean_text, discover_chip_roles
 
 MAX_INCLUDE_DEPTH = 5  # decision 13
+PARSER_VERSION = "2c.1"  # written into every ingest output (Stage 2c)
 
 ADMONITIONS = {
-    "note", "warning", "important", "tip", "hint", "attention",
-    "caution", "danger", "seealso", "versionadded", "versionchanged",
+    "note",
+    "warning",
+    "important",
+    "tip",
+    "hint",
+    "attention",
+    "caution",
+    "danger",
+    "seealso",
+    "versionadded",
+    "versionchanged",
 }
 CODE_DIRECTIVES = {"code-block", "code", "sourcecode"}
 ADORNMENT_CHARS = set("=-^~\"':.#*+_")
@@ -116,23 +126,28 @@ class _Ctx:
             "substitutions": {},
             "unmapped_substitutions": {},
             "complex_substitutions": 0,
+            "complex_substitutions_rendered": 0,
         }
         self.warnings: list[str] = []
 
     def drop(self, kind: str, lines: list[_Line]) -> None:
         entry = self.stats["dropped"].setdefault(kind, [0, 0])
         entry[0] += 1
-        entry[1] += sum(l.end - l.start + 1 for l in lines)
+        entry[1] += sum(ln.end - ln.start + 1 for ln in lines)
 
     def warn(self, lineno: int, reason: str) -> None:
         self.warnings.append(f"{self.file_rel}:{lineno}: {reason}")
 
     def clean(self, raw: str, lineno: int) -> str:
-        text, counts, complex_left = clean_text(raw, self.mapping, self.chip_roles)
+        text, counts, complex_left, complex_rendered = clean_text(
+            raw, self.mapping, self.chip_roles
+        )
         for k, v in counts.items():
-            key = "substitutions"
-            self.stats[key][k] = self.stats[key].get(k, 0) + v
+            self.stats["substitutions"][k] = self.stats["substitutions"].get(k, 0) + v
         self.stats["complex_substitutions"] += complex_left
+        self.stats["complex_substitutions_rendered"] = (
+            self.stats.get("complex_substitutions_rendered", 0) + complex_rendered
+        )
         return text
 
     def note_unmapped(self, raw: str, lineno: int) -> None:
@@ -168,7 +183,7 @@ def _resolve_include_variants(target: str, file_dir: Path) -> list[tuple[Path, s
             if prefix:
                 pfx_name = Path(prefix).name
                 if chip.startswith(pfx_name):
-                    chip = chip[len(pfx_name):]
+                    chip = chip[len(pfx_name) :]
             variants.append((m, chip or None))
         return variants
     p = file_dir / target
@@ -184,7 +199,9 @@ def _expand_includes(
     stack: list[Path],
 ) -> list[_Line]:
     if depth > MAX_INCLUDE_DEPTH:
-        ctx.warn(lines[0].lineno if lines else 0, f"include depth limit {MAX_INCLUDE_DEPTH} exceeded")
+        ctx.warn(
+            lines[0].lineno if lines else 0, f"include depth limit {MAX_INCLUDE_DEPTH} exceeded"
+        )
         return lines
     out: list[_Line] = []
     i = 0
@@ -239,16 +256,16 @@ def _expand_includes(
                         break
             inc_lines = inc_lines[start:end]
             # re-indent to the directive's indentation (decision 13)
-            non_empty = [l for l in inc_lines if l.text.strip()]
-            base = min((_indent_of(l) for l in non_empty), default=0)
+            non_empty = [ln for ln in inc_lines if ln.text.strip()]
+            base = min((_indent_of(ln) for ln in non_empty), default=0)
             reindented = [
                 _Line(
-                    (indent + l.text[base:]) if l.text.strip() else "",
-                    l.start,
-                    l.end,
-                    l.lineno,
+                    (indent + ln.text[base:]) if ln.text.strip() else "",
+                    ln.start,
+                    ln.end,
+                    ln.lineno,
                 )
-                for l in inc_lines
+                for ln in inc_lines
             ]
             if chip and reindented:
                 # wrap the variant with its own marker line so the first content line keeps
@@ -258,7 +275,7 @@ def _expand_includes(
             # recurse for nested includes; included lines carry the directive line's range
             sub = _expand_includes(reindented, rp.parent, file_rel, ctx, depth + 1, stack + [rp])
             out.extend(
-                _Line(l.text, line.start, line.end, line.lineno, included=True) for l in sub
+                _Line(ln.text, line.start, line.end, line.lineno, included=True) for ln in sub
             )
         i = j
     return out
@@ -284,7 +301,7 @@ class _BlockParser:
         return blocks
 
     def _range(self, lines: list[_Line]) -> tuple[int, int]:
-        return min(l.start for l in lines), max(l.end for l in lines)
+        return min(ln.start for ln in lines), max(ln.end for ln in lines)
 
     def _parse_one(self) -> list[Block]:
         line = self.lines[self.pos]
@@ -300,7 +317,7 @@ class _BlockParser:
             ):
                 self.pos += 1
             kind = "target" if _TARGET_RE.match(line.text) else "substitution-def"
-            self.ctx.drop(kind, self.lines[start:self.pos])
+            self.ctx.drop(kind, self.lines[start : self.pos])
             return []
         if _COMMENT_RE.match(line.text):
             start = self.pos
@@ -309,7 +326,7 @@ class _BlockParser:
                 not self.lines[self.pos].text.strip() or _indent_of(self.lines[self.pos]) > indent
             ):
                 self.pos += 1
-            self.ctx.drop("comment", self.lines[start:self.pos])
+            self.ctx.drop("comment", self.lines[start : self.pos])
             return []
         if _LIST_ITEM_RE.match(line.text) and _indent_of(line) == indent:
             return [self._parse_list(indent)]
@@ -320,10 +337,14 @@ class _BlockParser:
         return self._parse_paragraph(indent)
 
     def _consume_body(self, indent: int) -> tuple[list[_Line], dict[str, str], str]:
-        """Consume option lines and the indented body of a directive; return (body, options, args)."""
+        """Consume option lines + indented body of a directive; return (body, options, args)."""
         j = self.pos + 1
         opts: dict[str, str] = {}
-        while j < len(self.lines) and self.lines[j].text.strip() and _indent_of(self.lines[j]) > indent:
+        while (
+            j < len(self.lines)
+            and self.lines[j].text.strip()
+            and _indent_of(self.lines[j]) > indent
+        ):
             om = _OPTION_RE.match(self.lines[j].text)
             if om:
                 opts[om.group(1)] = om.group(2).strip()
@@ -342,11 +363,11 @@ class _BlockParser:
         name = m.group(2).lower()
         args = m.group(3).strip()
         body, opts, j = self._consume_body(indent)
-        consumed = self.lines[self.pos:j]
+        consumed = self.lines[self.pos : j]
         self.pos = j
         if name in CODE_DIRECTIVES:
             lang = args or opts.get("language") or None
-            text = "\n".join(l.text for l in body)
+            text = "\n".join(ln.text for ln in body)
             start, end = self._range(consumed)
             return [Block("code", text, start, end, lang=lang)]
         if name in ADMONITIONS:
@@ -389,8 +410,8 @@ class _BlockParser:
 
     def _list_table_block(self, body: list[_Line], consumed: list[_Line]) -> Block:
         rows: list[list[str]] = []
-        for l in body:
-            s = l.text.strip()
+        for ln in body:
+            s = ln.text.strip()
             if not s:
                 continue
             if s.startswith("*"):
@@ -400,8 +421,10 @@ class _BlockParser:
                 continue
             if s.startswith("-"):
                 s = s[1:].strip()
+            # strip directive residue inside cells, e.g. ".. centered:: Host"
+            s = re.sub(r"^\.\.\s+\w[\w-]*::\s*", "", s)
             if s:
-                rows[-1].append(self.ctx.clean(s, l.lineno))
+                rows[-1].append(self.ctx.clean(s, ln.lineno))
         start, end = self._range(consumed)
         return Block("table", "\n".join(" | ".join(r) for r in rows if r), start, end)
 
@@ -413,10 +436,19 @@ class _BlockParser:
             if not line.text.strip():
                 # blank line: list continues if next non-blank is indented deeper or a marker
                 nxt = self.pos + 1
-                if nxt < len(self.lines) and _LIST_ITEM_RE.match(self.lines[nxt].text) and _indent_of(self.lines[nxt]) >= indent:
+                if (
+                    nxt < len(self.lines)
+                    and _LIST_ITEM_RE.match(self.lines[nxt].text)
+                    and _indent_of(self.lines[nxt]) >= indent
+                ):
                     self.pos += 1
                     continue
-                if nxt < len(self.lines) and self.lines[nxt].text.strip() and _indent_of(self.lines[nxt]) > indent and not _LIST_ITEM_RE.match(self.lines[nxt].text):
+                if (
+                    nxt < len(self.lines)
+                    and self.lines[nxt].text.strip()
+                    and _indent_of(self.lines[nxt]) > indent
+                    and not _LIST_ITEM_RE.match(self.lines[nxt].text)
+                ):
                     self.pos += 1
                     continue
                 break
@@ -439,7 +471,7 @@ class _BlockParser:
                 self.pos += 1
                 continue
             break
-        consumed = self.lines[start_line:self.pos]
+        consumed = self.lines[start_line : self.pos]
         start, end = self._range(consumed)
         return Block("list", "\n".join(lines), start, end)
 
@@ -447,13 +479,13 @@ class _BlockParser:
         start_line = self.pos
         while self.pos < len(self.lines) and _GRID_LINE_RE.match(self.lines[self.pos].text):
             self.pos += 1
-        consumed = self.lines[start_line:self.pos]
+        consumed = self.lines[start_line : self.pos]
         rows: list[str] = []
-        for l in consumed:
-            if set(l.text.strip()) <= set("+-="):
+        for ln in consumed:
+            if set(ln.text.strip()) <= set("+-="):
                 continue
-            cells = [c.strip() for c in re.split(r"[+|]", l.text) if c.strip()]
-            rows.append(" | ".join(self.ctx.clean(c, l.lineno) for c in cells))
+            cells = [c.strip() for c in re.split(r"[+|]", ln.text) if c.strip()]
+            rows.append(" | ".join(self.ctx.clean(c, ln.lineno) for c in cells))
         start, end = self._range(consumed)
         return Block("table", "\n".join(rows), start, end)
 
@@ -461,25 +493,28 @@ class _BlockParser:
         start_line = self.pos
         # border, then rows until closing border
         self.pos += 1
-        while self.pos < len(self.lines) and not _SIMPLE_BORDER_RE.match(self.lines[self.pos].text.strip()):
+        while self.pos < len(self.lines) and not _SIMPLE_BORDER_RE.match(
+            self.lines[self.pos].text.strip()
+        ):
             if self.lines[self.pos].text.strip():
                 self.pos += 1
             else:
                 break
-        if self.pos < len(self.lines) and _SIMPLE_BORDER_RE.match(self.lines[self.pos].text.strip()):
+        if self.pos < len(self.lines) and _SIMPLE_BORDER_RE.match(
+            self.lines[self.pos].text.strip()
+        ):
             self.pos += 1
-        consumed = self.lines[start_line:self.pos]
+        consumed = self.lines[start_line : self.pos]
         rows = []
-        for l in consumed:
-            s = l.text.strip()
+        for ln in consumed:
+            s = ln.text.strip()
             if not s or _SIMPLE_BORDER_RE.match(s):
                 continue
-            rows.append(self.ctx.clean(s, l.lineno))
+            rows.append(self.ctx.clean(s, ln.lineno))
         start, end = self._range(consumed)
         return Block("table", "\n".join(rows), start, end)
 
     def _parse_paragraph(self, indent: int) -> list[Block]:
-        start_line = self.pos
         para: list[_Line] = []
         while self.pos < len(self.lines):
             line = self.lines[self.pos]
@@ -487,13 +522,17 @@ class _BlockParser:
                 break
             if _indent_of(line) < indent:
                 break
-            if _DIRECTIVE_RE.match(line.text) or _COMMENT_RE.match(line.text) or _LIST_ITEM_RE.match(line.text):
+            if (
+                _DIRECTIVE_RE.match(line.text)
+                or _COMMENT_RE.match(line.text)
+                or _LIST_ITEM_RE.match(line.text)
+            ):
                 break
             para.append(line)
             self.pos += 1
-        raw = "\n".join(l.text for l in para)
-        for l in para:
-            self.ctx.note_unmapped(l.text, l.lineno)
+        raw = "\n".join(ln.text for ln in para)
+        for ln in para:
+            self.ctx.note_unmapped(ln.text, ln.lineno)
         text = self.ctx.clean(raw, para[0].lineno)
         start, end = self._range(para)
         blocks: list[Block] = []
@@ -505,15 +544,14 @@ class _BlockParser:
             # consume the indented literal body verbatim
             body_start = self.pos
             while self.pos < len(self.lines) and (
-                not self.lines[self.pos].text.strip()
-                or _indent_of(self.lines[self.pos]) > indent
+                not self.lines[self.pos].text.strip() or _indent_of(self.lines[self.pos]) > indent
             ):
                 self.pos += 1
-            body = [l for l in self.lines[body_start:self.pos] if l.text.strip()]
+            body = [ln for ln in self.lines[body_start : self.pos] if ln.text.strip()]
             if body:
                 cstart, cend = self._range(body)
                 blocks.append(
-                    Block("code", "\n".join(l.text for l in body), cstart, cend, lang=None)
+                    Block("code", "\n".join(ln.text for ln in body), cstart, cend, lang=None)
                 )
             return blocks
         if text:
@@ -524,18 +562,142 @@ class _BlockParser:
 # --------------------------------------------------------------------------- sections
 
 
-def _find_headings(lines: list[_Line], ctx: _Ctx) -> list[tuple[int, int, str, tuple, int, bool]]:
+def _compute_eligible(lines: list[_Line]) -> list[bool]:
+    """Which lines may take part in heading detection.
+
+    Everything is eligible EXCEPT lines inside code/literal bodies, list items, tables,
+    comments/targets/substitution defs, and directive bodies other than ``only`` and
+    admonitions (headings are legal inside those two, matching docutils). This keeps
+    code/log text (e.g. a boot log line followed by ``...``) from being mistaken for a
+    heading while real malformed top-level headings still warn.
+    """
+    n = len(lines)
+    eligible = [True] * n
+
+    def mark(s: int, e: int) -> None:
+        for k in range(s, e):
+            eligible[k] = False
+
+    def scan(s: int, e: int) -> None:
+        i = s
+        while i < e:
+            line = lines[i]
+            if not line.text.strip():
+                i += 1
+                continue
+            indent = _indent_of(line)
+            m = _DIRECTIVE_RE.match(line.text)
+            if m:
+                name = m.group(2).lower()
+                j = i + 1
+                while j < e and lines[j].text.strip() and _indent_of(lines[j]) > indent:
+                    if not _OPTION_RE.match(lines[j].text):
+                        break
+                    j += 1
+                while j < e and (not lines[j].text.strip() or _indent_of(lines[j]) > indent):
+                    j += 1
+                if name in CODE_DIRECTIVES or (name != "only" and name not in ADMONITIONS):
+                    mark(i, j)
+                    i = j
+                else:  # only/admonition: body stays eligible, scanned recursively
+                    scan(i + 1, j)
+                    i = j
+                continue
+            if (
+                _COMMENT_RE.match(line.text)
+                or _TARGET_RE.match(line.text)
+                or _SUBST_DEF_RE.match(line.text)
+            ):
+                j = i + 1
+                while j < e and (not lines[j].text.strip() or _indent_of(lines[j]) > indent):
+                    j += 1
+                mark(i, j)
+                i = j
+                continue
+            if _LIST_ITEM_RE.match(line.text):
+                j = i
+                while j < e:
+                    l2 = lines[j]
+                    if not l2.text.strip():
+                        k2 = j + 1
+                        while k2 < e and not lines[k2].text.strip():
+                            k2 += 1
+                        if k2 < e:
+                            ni = _indent_of(lines[k2])
+                            if (
+                                _LIST_ITEM_RE.match(lines[k2].text) and ni >= indent
+                            ) or ni > indent:
+                                j += 1
+                                continue
+                        break
+                    if _indent_of(l2) > indent or _LIST_ITEM_RE.match(l2.text):
+                        j += 1
+                        continue
+                    break
+                mark(i, j)
+                i = j
+                continue
+            if _GRID_LINE_RE.match(line.text):
+                j = i
+                while j < e and _GRID_LINE_RE.match(lines[j].text):
+                    j += 1
+                mark(i, j)
+                i = j
+                continue
+            if _SIMPLE_BORDER_RE.match(line.text.strip()):
+                j = i + 1
+                while j < e and not _SIMPLE_BORDER_RE.match(lines[j].text.strip()):
+                    if not lines[j].text.strip():
+                        break
+                    j += 1
+                if j < e:
+                    j += 1
+                mark(i, j)
+                i = j
+                continue
+            # paragraph; if it ends with "::" the indented literal body is content
+            j = i
+            while (
+                j < e
+                and lines[j].text.strip()
+                and _indent_of(lines[j]) >= indent
+                and not _DIRECTIVE_RE.match(lines[j].text)
+                and not _LIST_ITEM_RE.match(lines[j].text)
+                and not _COMMENT_RE.match(lines[j].text)
+            ):
+                j += 1
+            raw = "\n".join(ln.text for ln in lines[i:j])
+            if raw.rstrip().endswith("::") or raw.strip() == "::":
+                k2 = j
+                while k2 < e and (not lines[k2].text.strip() or _indent_of(lines[k2]) > indent):
+                    k2 += 1
+                mark(j, k2)
+                i = k2
+                continue
+            i = j
+
+    scan(0, n)
+    return eligible
+
+
+def _find_headings(
+    lines: list[_Line], ctx: _Ctx, eligible: list[bool]
+) -> list[tuple[int, int, str, tuple, int, bool]]:
     """Return heading events: (start_line_idx, char_start, title, style, end_idx, included)."""
     events = []
     i = 0
     n = len(lines)
     while i < n:
+        if not eligible[i]:
+            i += 1
+            continue
         s = lines[i].text
         stripped = s.strip()
         # overline + title + underline
         if (
             i + 2 < n
             and _is_adornment(s)
+            and eligible[i + 2]
             and lines[i + 1].text.strip()
             and not _is_adornment(lines[i + 1].text)
             and _is_adornment(lines[i + 2].text)
@@ -543,7 +705,14 @@ def _find_headings(lines: list[_Line], ctx: _Ctx) -> list[tuple[int, int, str, t
             and len(lines[i + 2].text.strip()) >= len(lines[i + 1].text.strip())
         ):
             events.append(
-                (i, lines[i].start, lines[i + 1].text.strip(), ("over", stripped[0]), i + 3, lines[i].included)
+                (
+                    i,
+                    lines[i].start,
+                    lines[i + 1].text.strip(),
+                    ("over", stripped[0]),
+                    i + 3,
+                    lines[i].included,
+                )
             )
             i += 3
             continue
@@ -552,11 +721,14 @@ def _find_headings(lines: list[_Line], ctx: _Ctx) -> list[tuple[int, int, str, t
             i + 1 < n
             and stripped
             and not _is_adornment(s)
+            and eligible[i + 1]
             and _is_adornment(lines[i + 1].text)
         ):
             under = lines[i + 1].text.strip()
             if len(under) >= len(stripped):
-                events.append((i, lines[i].start, stripped, ("under", under[0]), i + 2, lines[i].included))
+                events.append(
+                    (i, lines[i].start, stripped, ("under", under[0]), i + 2, lines[i].included)
+                )
                 i += 2
                 continue
             ctx.warn(lines[i].lineno, f"heading underline too short: {stripped!r}")
@@ -583,7 +755,8 @@ def parse_text(
     ctx = _Ctx(file_rel, mapping, chip_roles)
     lines = _split_lines(text)
     expanded = _expand_includes(lines, file_dir, file_rel, ctx, 0, [])
-    events = _find_headings(expanded, ctx)
+    eligible = _compute_eligible(expanded)
+    events = _find_headings(expanded, ctx, eligible)
 
     style_level: dict[tuple, int] = {}
     next_level = 1
@@ -616,7 +789,7 @@ def parse_text(
         # start (included lines carry the directive line's range): extend the end so the
         # block-in-section invariant holds (decisions 13-14)
         if body:
-            end = max(end, max(l.end for l in body))
+            end = max(end, max(ln.end for ln in body))
         return Section(
             section_id=base + suffix,
             file=file_rel,

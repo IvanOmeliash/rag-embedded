@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main] # Dependabot branches get pull_request runs only, not double runs
   pull_request:
 
 jobs:

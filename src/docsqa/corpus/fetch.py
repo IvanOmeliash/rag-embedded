@@ -128,7 +128,18 @@ def run_fetch(config_path: Path | str, dest: Path | str, force: bool = False) ->
         if dest.exists():
             matches, reason = _check_existing(dest, cfg)
             if matches:
-                print(f"{dest} already at {cfg.tag} ({cfg.commit}); nothing to do")
+                manifest_path = dest.parent / MANIFEST_NAME
+                if not manifest_path.exists():
+                    manifest_path.write_text(
+                        json.dumps(_build_manifest(dest, cfg), indent=2, sort_keys=True) + "\n",
+                        encoding="utf-8",
+                    )
+                    print(
+                        f"{dest} already at {cfg.tag} ({cfg.commit}); nothing to do; "
+                        f"manifest written: {manifest_path}"
+                    )
+                else:
+                    print(f"{dest} already at {cfg.tag} ({cfg.commit}); nothing to do")
                 return 0
             if not force:
                 _err(f"{dest} exists but does not match corpus config ({reason}); use --force")

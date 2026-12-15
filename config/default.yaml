@@ -3,7 +3,12 @@ llm:
   model: qwen3:4b
   think: false # qwen3 "thinking" mode; config flag, default off, recorded in every run
 embedder: bge-m3 # PLACEHOLDER: bge-m3 vs nomic-embed-text compared in Stage 6
-chunking: heading # PLACEHOLDER: heading / heading+overlap / fixed-256 decided in Stage 2
+chunking:
+  strategy: heading # heading | heading_overlap | fixed
+  heading_prefix: true # chunk text = "A > B > C\n\n" + body
+  dedup: true # decision 16: chunk-level dedup
+  # max_tokens / overlap_tokens omitted -> per-strategy presets (see config.py
+  # STRATEGY_PRESETS): heading 400/0, heading_overlap 400/50, fixed 256/0
 retriever: vector # PLACEHOLDER: vector / bm25 / hybrid RRF in Stage 3
 retrieval_depth: 20 # FIXED retrieval depth for all retrieval metrics (decision 3)
 context_budget_tokens: 2048 # PLACEHOLDER: in TOKENS not chunks; tuned only on final configs (decision 3)

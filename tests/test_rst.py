@@ -219,3 +219,18 @@ def test_determinism():
 def test_chip_roles_discovered_from_data():
     roles = discover_chip_roles(["x :esp32s3: y and :esp32:`z` and :ref:`q`"])
     assert roles == {"esp32", "esp32s3"}
+
+
+def test_code_content_never_triggers_heading_warnings():
+    """Regression: adornment-like lines inside code/literal content must not warn or split."""
+    doc = parse("code_trap.rst")
+    short_warnings = [w for w in doc.warnings if "underline too short" in w]
+    assert len(short_warnings) == 1  # only the real malformed top-level heading
+    assert "BadTitle" in short_warnings[0]
+    titles = [s.title for s in doc.sections]
+    assert titles == ["", "Trap"]  # no phantom sections from code lines
+    trap = doc.sections[1]
+    code_blocks = [b for b in trap.blocks if b.kind == "code"]
+    assert len(code_blocks) == 2
+    assert "=====" in code_blocks[0].text and "-----" in code_blocks[0].text
+    assert "-----" in code_blocks[1].text
