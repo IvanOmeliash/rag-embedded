@@ -34,3 +34,7 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "ollama: test needs a real Ollama server (skipped by default; run with `pytest -m ollama`)",
+    "localhttp: test uses a test-controlled stdlib HTTP server on 127.0.0.1 (not Ollama)",
+]

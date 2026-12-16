@@ -14,5 +14,6 @@ Propose updates for activeContext.md, progress.md and experiments.md and apply t
 - Do not run git commit/push unless I ask. Never commit corpus data or runs/.
 - No Jupyter notebooks. Everything is Python modules and CLI commands. Code must work on Python 3.10+. Use ruff and pytest.
 - No cloud APIs. LLM and embeddings go through local Ollama only.
+- Tests must pass in a clean clone with no Ollama server, no corpus/ and no data/ directory. Run the clean-clone check before reporting that tests pass.
 - If a requirement is ambiguous or contradicts memory-bank/decisions.md, ask me instead of guessing.
 - Every task ends with a report: files changed, commands run (with results), what is NOT done or uncertain.

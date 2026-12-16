@@ -10,6 +10,10 @@ import pytest
 
 from docsqa.llm import OllamaClient, OllamaError
 
+# These tests run an in-process stdlib HTTP stub on 127.0.0.1; the autouse network
+# guard in conftest.py exempts this marker (loopback stub, NOT Ollama).
+pytestmark = pytest.mark.localhttp
+
 
 class Handler(BaseHTTPRequestHandler):
     state = {"embed_calls": 0, "fail_times": 0}

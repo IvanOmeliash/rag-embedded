@@ -8,14 +8,16 @@ import sys
 from pathlib import Path
 
 from docsqa.config import load_default_config
-from docsqa.retrieval.loader import RetrievalSetupError, load_retriever
+from docsqa.retrieval.loader import EmbedderFactory, RetrievalSetupError, load_retriever
 
 
 def _err(msg: str) -> None:
     print(f"error: {msg}", file=sys.stderr)
 
 
-def run_search(args) -> int:
+def run_search(args, embedder_factory: EmbedderFactory | None = None) -> int:
+    """embedder_factory is the single injection point for tests (FakeEmbedder);
+    production leaves it None and gets the real Ollama-backed embedder."""
     try:
         cfg = load_default_config(args.default_config)
     except Exception as exc:
@@ -37,6 +39,7 @@ def run_search(args) -> int:
             chunks_root=Path(args.chunks_root),
             index_root=Path(args.index_root),
             cache_path=Path(args.cache),
+            embedder_factory=embedder_factory,
         )
         hits = retriever.retrieve(args.query, depth=top)
     except RetrievalSetupError as exc:

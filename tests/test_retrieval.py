@@ -181,17 +181,43 @@ def _search_args(tmp_path, query="uart pins", **kw):
     )
 
 
-def test_search_cli_bm25(tmp_path, capsys):
+def _fake_factory(cfg, name, cache_path):
+    """Injectable embedder factory: tests never construct a real Ollama client."""
+    return FakeEmbedder(dim=32)
+
+
+def test_search_cli_bm25_makes_zero_network_calls(tmp_path, capsys):
+    """BM25 search must work with the network guard active: any urlopen/socket call
+    raises NetworkBlockedError, so a green run proves zero network calls."""
+    import urllib.request
+
+    from conftest import NetworkBlockedError
+
     _build_tmp_index(tmp_path)
-    rc = run_search(_search_args(tmp_path))
+    with pytest.raises(NetworkBlockedError):
+        urllib.request.urlopen("http://127.0.0.1:11434/api/version", timeout=1)
+    rc = run_search(_search_args(tmp_path), embedder_factory=_fake_factory)
     assert rc == 0
     out = capsys.readouterr().out
-    assert "retriever=bm25" in out and "c0" in out or "c7" in out
+    assert "retriever=bm25" in out
+    assert any(f"c{i}" in out for i in range(8))
+
+
+def test_search_cli_vector_and_hybrid_with_injected_fake_embedder(tmp_path, capsys):
+    """Vector/hybrid search CLI through the injectable factory (FakeEmbedder)."""
+    _build_tmp_index(tmp_path)
+    for kind in ("vector", "hybrid"):
+        rc = run_search(_search_args(tmp_path, retriever=kind), embedder_factory=_fake_factory)
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert f"retriever={kind}" in out
 
 
 def test_search_cli_json_and_missing_index(tmp_path, capsys):
     _build_tmp_index(tmp_path)
-    rc = run_search(_search_args(tmp_path, json=True, retriever="bm25"))
+    rc = run_search(
+        _search_args(tmp_path, json=True, retriever="bm25"), embedder_factory=_fake_factory
+    )
     assert rc == 0
     data = json.loads(capsys.readouterr().out)
     assert data["retriever"] == "bm25" and data["results"]
@@ -204,7 +230,7 @@ def test_search_cli_json_and_missing_index(tmp_path, capsys):
         "body_preview",
     }
     # missing index -> clean error, exit 1, no traceback
-    rc = run_search(_search_args(tmp_path, chunking="fixed"))
+    rc = run_search(_search_args(tmp_path, chunking="fixed"), embedder_factory=_fake_factory)
     assert rc == 1
     err = capsys.readouterr().err
     assert "error:" in err and "Traceback" not in err

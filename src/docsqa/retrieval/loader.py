@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from docsqa.config import DefaultConfig
@@ -39,6 +40,9 @@ def make_embedder(cfg: DefaultConfig, embedder_name: str, cache_path: Path) -> E
         raise RetrievalSetupError(str(exc)) from exc
 
 
+EmbedderFactory = Callable[[DefaultConfig, str, Path], Embedder]
+
+
 def load_retriever(
     kind: str,
     embedder_name: str,
@@ -47,13 +51,31 @@ def load_retriever(
     chunks_root: Path,
     index_root: Path,
     cache_path: Path,
-    embedder: Embedder | None = None,  # tests inject a FakeEmbedder (no Ollama)
+    embedder: Embedder | None = None,  # deprecated convenience: direct injection
+    embedder_factory: EmbedderFactory | None = None,  # tests inject a FakeEmbedder factory
 ) -> tuple[Retriever, dict[str, dict], dict]:
     """Build a retriever over the on-disk indexes.
 
     Returns (retriever, chunks_by_id, chunks_meta).
+
+    The BM25 path is pure local file reads: it never constructs a Chroma client or an
+    Ollama client/embedder and makes NO network call (CI must not need Ollama).
+    Vector/hybrid obtain their embedder via `embedder_factory` (default make_embedder);
+    tests pass a factory returning FakeEmbedder.
     """
+    if kind not in ("vector", "bm25", "hybrid"):
+        raise RetrievalSetupError(f"unknown retriever {kind!r} — expected vector | bm25 | hybrid")
     chunks_by_id, chunks_meta = load_chunks_map(chunks_root, strategy)
+    bm25_path = index_root / "bm25" / strategy / "index.json"
+    if not bm25_path.is_file():
+        raise RetrievalSetupError(
+            f"{bm25_path} missing — run `docsqa index --chunking {strategy}` first"
+        )
+    bm25_index = BM25Index.load(bm25_path)
+    if kind == "bm25":
+        # NO Chroma store, NO embedder, NO Ollama: metadata comes from chunks meta.json.
+        return BM25Retriever(bm25_index), chunks_by_id, chunks_meta
+
     parser_version = chunks_meta.get("parser_version", "unknown")
     col_name = collection_name(embedder_name, strategy, parser_version)
     store = ChromaStore(index_root / "chroma")
@@ -62,26 +84,17 @@ def load_retriever(
             f"collection {col_name!r} not found under {index_root / 'chroma'} — "
             f"run `docsqa index --embedder {embedder_name} --chunking {strategy}` first"
         )
-    bm25_path = index_root / "bm25" / strategy / "index.json"
-    if not bm25_path.is_file():
-        raise RetrievalSetupError(
-            f"{bm25_path} missing — run `docsqa index --chunking {strategy}` first"
-        )
-    bm25_index = BM25Index.load(bm25_path)
     if embedder is None:
-        embedder = make_embedder(cfg, embedder_name, cache_path)
+        factory = embedder_factory or make_embedder
+        embedder = factory(cfg, embedder_name, cache_path)
     vector = VectorRetriever(store, col_name, embedder)
     bm25 = BM25Retriever(bm25_index)
     if kind == "vector":
         return vector, chunks_by_id, chunks_meta
-    if kind == "bm25":
-        return bm25, chunks_by_id, chunks_meta
-    if kind == "hybrid":
-        return (
-            HybridRetriever(
-                vector, bm25, rrf_k=cfg.hybrid.rrf_k, candidate_depth=cfg.hybrid.candidate_depth
-            ),
-            chunks_by_id,
-            chunks_meta,
-        )
-    raise RetrievalSetupError(f"unknown retriever {kind!r} — expected vector | bm25 | hybrid")
+    return (
+        HybridRetriever(
+            vector, bm25, rrf_k=cfg.hybrid.rrf_k, candidate_depth=cfg.hybrid.candidate_depth
+        ),
+        chunks_by_id,
+        chunks_meta,
+    )
