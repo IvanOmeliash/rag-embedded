@@ -1,6 +1,6 @@
 # Active context
 
-Current stage: 2c in progress (chunking + `docsqa ingest`). Next step: finish chunking strategies + ingest on the real corpus, then Stage 3 (Chroma + BM25 index and retrievers).
+Current stage: 3. Source: data/chunks/heading (2902 chunks). CI confirmed green; Stage 2 committed.
 
 2b verified: fidelity dumps OK, 0 warnings after heading-eligibility fix, 43 include-derived sections in 7 files, 39.1% duplicated chars (decision 13 expand-every-variant), 54 complex substitutions pending policy decision (now decision 15). Parser policies and numbers in docs/stage2-parser.md.
 

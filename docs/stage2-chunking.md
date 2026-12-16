@@ -30,17 +30,32 @@ config in `config/default.yaml` (`chunking` section, unknown keys rejected).
   chunking config, strategy, stats. Byte-identical on re-run (verified: identical sha256 of all
   three chunks.jsonl before/after a second `docsqa ingest --all`).
 
-## Real corpus numbers (`docsqa ingest --all`, corpus v6.1.1 @ 051e4c4e, parser 2c.1)
+## Real corpus numbers (`docsqa ingest --all`, corpus v6.1.1 @ 051e4c4e, parser 2d.1)
 
 ```
-[heading]          chunks 2985 -> 2911 (merged 74), chars 2593462 -> 2537212 (dup share 2.17%), tokens 3/155/382/400, above-max 0
-[heading_overlap]  chunks 2985 -> 2912 (merged 73), chars 2674800 -> 2615306 (2.22%), tokens 3/158/391/450, above-max 85 (all = max 450 = 400+50 overlap, documented exception)
-[fixed]            chunks 2079 -> 2078 (merged 1),  chars 2597497 -> 2597496 (0.00%), tokens 1/256/256/256, above-max 0
-kind distribution: heading text/mixed/code = 2260/555/96; fixed 1302/714/62
-sections split into >1 chunk (heading strategies): 309; empty sections skipped: 480
-fixed windows spanning >1 section: 1291
-top canonical chunks by locations: 4x eim-install-idf.rst sections (included by linux/macos/windows-setup.rst), 3x start-project.rst content
+[heading]          chunks 2976 -> 2902 (merged 74), chars 2589176 -> 2532944 (dup share 2.18%), tokens 3/155/382/400, above-max 0
+[heading_overlap]  chunks 2976 -> 2903 (merged 73), chars 2670865 -> 2611389 (2.20%), tokens 3/158/391/450, above-max 85 (all = max 450 = 400+50 overlap, documented exception)
+[fixed]            chunks 2069 -> 2068 (merged 1),  chars 2593044 -> 2593043 (0.00%), tokens 1/256/256/256, above-max 0
+kind distribution: heading text/mixed/code = 2253/553/96 approx (see chunk_report); fixed similar
+sections total 2819; split into >1 chunk (heading, max 400): 307 (10.9%); empty sections skipped: 480
+heading_overlap chunks carrying overlap text (index>0, body differs from heading twin): 439
+fixed chunks touching >1 section: 1291/2068 (62.4%); >2 sections: 540 (26.1%)
+tiny chunks (heading): <10 tokens: 1, <20: 36, <50: 327 of 2902
+byte-identical re-run: sha256 of all three chunks.jsonl identical across two runs
 ```
+
+## Dedup effectiveness analysis (Stage 2d, Part 1)
+
+- Block-level duplication inside canonical `heading` chunks (parser blocks >= 100 chars
+  whose normalized text occurs in >1 canonical chunk): 19,416 of 2,532,944 chars = **0.77%**.
+  Fragment-level (split on blank lines): 3.02%. Both <= 5%, so decision 18 (segments) was
+  NOT implemented (per the agreed threshold).
+- Why chunk-level dedup is weak vs the ~987K block-level jtag duplication: two chunks containing
+  the same jtag `esp32.inc` variant at different sites differ because (a) greedy packing mixes
+  the included blocks with neighbouring locally-authored blocks of the section (differs per
+  site) and (b) include re-indentation to the directive's indentation differs per site
+  (7 spaces in one file vs 4 in another). Hypothesis confirmed by unified diff of
+  c_ed757a3f4312 (configure-ft2232h-jtag.rst) vs c_719087476f75 (index.rst).
 
 Note: chunk-level duplicated share (2.2%) is much lower than the block-level estimate (39.1%)
 because chunk bodies carry heading prefixes and `[only: <chip>]` markers, so cross-variant
@@ -64,3 +79,8 @@ whose locations overlap the section range were computed — each section is hit 
 - `fixed` "sections split" stat actually counts windows spanning >1 section.
 - heading_overlap chunks can reach max_tokens + overlap_tokens (450) — the 85 "above max"
   chunks are exactly this.
+- Tiny chunks exist (327 chunks < 50 tokens under heading, e.g. a 3-token `:orphan:` chunk);
+  not merged yet (Stage 2d report-only).
+- The manifest's `fetched_at_utc` records when the manifest FILE was written; on the
+  idempotent fetch path (`nothing to do`) the manifest may be regenerated, so the field
+  means "manifest created at", not "corpus fetched at".

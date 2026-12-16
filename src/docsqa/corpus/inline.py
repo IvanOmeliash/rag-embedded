@@ -18,8 +18,8 @@ COMPLEX_SUB_RE = re.compile(r"\{IDF_TARGET[A-Z_]*:[^}]*\}")
 CHIP_ROLE_NAME_RE = re.compile(r"^esp32[a-z0-9]*$")
 
 _LINK_RE = re.compile(r"`([^`<]*?)\s*<[^`]*>`_")  # `text <url>`_
-_ROLE_TARGET_RE = re.compile(r":[\w-]+:`([^`<]*?)\s*<[^`]*>`")  # :role:`text <target>`
-_ROLE_RE = re.compile(r":([\w-]+):`([^`]*)`")  # :role:`text`
+_ROLE_TARGET_RE = re.compile(r":[\w-]+:\s*`([^`<]*?)\s*<[^`]*>`")  # :role:`text <target>`
+_ROLE_RE = re.compile(r":([\w-]+):\s*`([^`]*)`")  # :role:`text` (space after colon allowed)
 _LITERAL_RE = re.compile(r"``([^`]*)``")  # ``literal``
 _BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
 _EM_RE = re.compile(r"(?<![\w*])\*([^*\n]+)\*(?![\w*])")

@@ -221,6 +221,21 @@ def test_chip_roles_discovered_from_data():
     assert roles == {"esp32", "esp32s3"}
 
 
+def test_leaked_options_and_roles_fixed():
+    """Regression: admonition args are cleaned; spaced role forms stripped; figure options
+    inside a list item are dropped; a list-table inside a list item becomes a table block."""
+    doc = parse("leaks.rst")
+    text = "\n".join(b.text for s in doc.sections for b in s.blocks)
+    assert ":idf:" not in text and "examples" in text
+    assert ":example:" not in text and "peripherals/uart" in text
+    assert ":alt:" not in text and ":align:" not in text and "figure" not in text
+    assert ":header-rows:" not in text
+    kinds = [b.kind for s in doc.sections for b in s.blocks]
+    assert "table" in kinds  # the nested list-table survived as a table
+    tables = [b for s in doc.sections for b in s.blocks if b.kind == "table"]
+    assert any("H1 | H2" in t.text for t in tables)
+
+
 def test_code_content_never_triggers_heading_warnings():
     """Regression: adornment-like lines inside code/literal content must not warn or split."""
     doc = parse("code_trap.rst")

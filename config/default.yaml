@@ -2,7 +2,24 @@
 llm:
   model: qwen3:4b
   think: false # qwen3 "thinking" mode; config flag, default off, recorded in every run
-embedder: bge-m3 # PLACEHOLDER: bge-m3 vs nomic-embed-text compared in Stage 6
+embedder: bge-m3 # active embedder; bge-m3 vs nomic-embed-text compared in Stage 6
+embedders: # decision 18: per-embedder prefixes, config-only, never mixed doc/query
+  bge-m3:
+    doc_prefix: "" # bge-m3 uses no prefixes
+    query_prefix: ""
+    batch_size: 32
+  nomic-embed-text:
+    # verified against Nomic's official docs (docs.nomic.ai, "Text Embedding"):
+    # queries use "search_query: ", documents use "search_document: "
+    doc_prefix: "search_document: "
+    query_prefix: "search_query: "
+    batch_size: 32
+bm25: # decision 20
+  k1: 1.5
+  b: 0.75
+hybrid: # decision 21: RRF k=60 over candidate depth 50 each
+  rrf_k: 60
+  candidate_depth: 50
 chunking:
   strategy: heading # heading | heading_overlap | fixed
   heading_prefix: true # chunk text = "A > B > C\n\n" + body

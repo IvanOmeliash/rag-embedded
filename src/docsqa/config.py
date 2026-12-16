@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class CorpusConfig(BaseModel):
@@ -87,19 +87,59 @@ def resolve_chunking(cfg: ChunkingConfig) -> ResolvedChunking:
     )
 
 
+class EmbedderEntry(BaseModel):
+    """Per-embedder settings (decision 18): prefixes are config, never mixed up."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    doc_prefix: str = ""
+    query_prefix: str = ""
+    batch_size: int = 32
+
+
+class Bm25Config(BaseModel):
+    """BM25 parameters (decision 20)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    k1: float = 1.5
+    b: float = 0.75
+
+
+class HybridConfig(BaseModel):
+    """Hybrid RRF parameters (decision 21)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rrf_k: int = 60
+    candidate_depth: int = 50
+
+
 class DefaultConfig(BaseModel):
     """config/default.yaml — default run configuration."""
 
     model_config = ConfigDict(extra="forbid")
 
     llm: LlmConfig
-    embedder: str  # placeholder for now (bge-m3 vs nomic-embed-text compared later)
+    embedder: str  # active embedder name; must be a key of `embedders`
+    embedders: dict[str, EmbedderEntry]  # per-embedder prefixes/batch (decision 18)
     chunking: ChunkingConfig
-    retriever: str  # placeholder; vector / bm25 / rrf in Stage 3
+    retriever: str  # vector / bm25 / hybrid
     retrieval_depth: int  # FIXED at 20 for all retrieval metrics (decision 3)
     context_budget_tokens: int  # PLACEHOLDER: in tokens, tuned only on final configs (decision 3)
     seed: int
     ollama_host: str = "http://localhost:11434"
+    bm25: Bm25Config = Bm25Config()
+    hybrid: HybridConfig = HybridConfig()
+
+    @model_validator(mode="after")
+    def _embedder_known(self) -> DefaultConfig:
+        if self.embedder not in self.embedders:
+            raise ValueError(
+                f"active embedder {self.embedder!r} is not defined in `embedders` "
+                f"(known: {sorted(self.embedders)})"
+            )
+        return self
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:

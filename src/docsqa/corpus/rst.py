@@ -18,7 +18,7 @@ from pathlib import Path
 from docsqa.corpus.inline import clean_text, discover_chip_roles
 
 MAX_INCLUDE_DEPTH = 5  # decision 13
-PARSER_VERSION = "2c.1"  # written into every ingest output (Stage 2c)
+PARSER_VERSION = "2d.1"  # written into every ingest output; bumped when parser output changes
 
 ADMONITIONS = {
     "note",
@@ -362,6 +362,7 @@ class _BlockParser:
     def _parse_directive(self, m: re.Match, indent: int) -> list[Block]:
         name = m.group(2).lower()
         args = m.group(3).strip()
+        directive_line = self.lines[self.pos]
         body, opts, j = self._consume_body(indent)
         consumed = self.lines[self.pos : j]
         self.pos = j
@@ -380,7 +381,8 @@ class _BlockParser:
                 blocks[0].char_start = min(blocks[0].char_start, start)
                 return blocks
             start, end = self._range(consumed)
-            return [Block("paragraph", f"{label}: {args}".strip(), start, end)]
+            clean_args = self.ctx.clean(args, directive_line.lineno) if args else ""
+            return [Block("paragraph", f"{label}: {clean_args}".strip(), start, end)]
         if name == "only":
             sub = _BlockParser(body, self.ctx)
             blocks = sub.parse()
@@ -464,6 +466,8 @@ class _BlockParser:
                 lines.append("  " * max(depth, 1) + "- " + self.ctx.clean(lm.group(2), line.lineno))
                 self.pos += 1
                 continue
+            if cur_indent > indent and _DIRECTIVE_RE.match(line.text):
+                break  # nested directive (figure, list-table, code-block, ...): end the list
             if cur_indent > indent:
                 # continuation of previous item
                 if lines:

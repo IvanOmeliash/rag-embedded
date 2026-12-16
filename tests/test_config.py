@@ -27,6 +27,12 @@ def test_repo_config_files_load():
     assert default.llm.model == "qwen3:4b"
     assert default.llm.think is False
     assert default.embedder == "bge-m3"
+    assert set(default.embedders) == {"bge-m3", "nomic-embed-text"}
+    assert default.embedders["bge-m3"].doc_prefix == ""
+    assert default.embedders["nomic-embed-text"].doc_prefix == "search_document: "
+    assert default.embedders["nomic-embed-text"].query_prefix == "search_query: "
+    assert default.bm25.k1 == 1.5 and default.bm25.b == 0.75
+    assert default.hybrid.rrf_k == 60 and default.hybrid.candidate_depth == 50
     assert default.chunking.strategy == "heading"
     assert default.chunking.heading_prefix is True
     assert default.chunking.dedup is True
@@ -88,3 +94,43 @@ def test_bad_type_rejected(tmp_path):
 def test_missing_file_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         load_default_config(tmp_path / "nope.yaml")
+
+
+_BASE = (
+    "llm: {model: qwen3:4b, think: false}\n"
+    "embedder: bge-m3\n"
+    "embedders: {bge-m3: {doc_prefix: '', query_prefix: '', batch_size: 32}}\n"
+    "chunking: {strategy: heading}\n"
+    "retriever: vector\n"
+    "retrieval_depth: 20\n"
+    "context_budget_tokens: 2048\n"
+    "seed: 42\n"
+)
+
+
+def test_active_embedder_must_be_known(tmp_path):
+    p = tmp_path / "default.yaml"
+    p.write_text(_BASE.replace("embedder: bge-m3", "embedder: nope"), encoding="utf-8")
+    with pytest.raises(ValidationError, match="embedder"):
+        load_default_config(p)
+
+
+def test_embedder_entry_unknown_key_rejected(tmp_path):
+    p = tmp_path / "default.yaml"
+    p.write_text(_BASE.replace("batch_size: 32}", "batch_size: 32, bogus: 1}"), encoding="utf-8")
+    with pytest.raises(ValidationError):
+        load_default_config(p)
+
+
+def test_bm25_hybrid_sections_validate(tmp_path):
+    p = tmp_path / "default.yaml"
+    p.write_text(
+        _BASE + "bm25: {k1: 2.0, b: 0.5}\nhybrid: {rrf_k: 42, candidate_depth: 30}\n",
+        encoding="utf-8",
+    )
+    cfg = load_default_config(p)
+    assert cfg.bm25.k1 == 2.0 and cfg.hybrid.rrf_k == 42 and cfg.hybrid.candidate_depth == 30
+    p2 = tmp_path / "default2.yaml"
+    p2.write_text(_BASE + "bm25: {k1: 2.0, nope: 1}\n", encoding="utf-8")
+    with pytest.raises(ValidationError):
+        load_default_config(p2)

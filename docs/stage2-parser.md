@@ -87,8 +87,21 @@ directive line (e.g. `[901:938]` = `.. include:: eim-gui-activate-env.rst`).
   `:example:`, `:idf:`); 229 leftover `{...}` fragments (mostly `{COMPONENT_TARGET}` etc.
   inside VERBATIM code blocks — expected — plus `%{r}` log formats and 1 unsubstituted
   `{IDF_TARGET_NAME}` inside a note). Reported only, not fixed (per task scope).
-- `PARSER_VERSION = "2c.1"` in `src/docsqa/corpus/rst.py`, written into every ingest
-  `meta.json`.
+- `PARSER_VERSION = "2d.1"` in `src/docsqa/corpus/rst.py` (bumped from 2c.1 in Stage 2d),
+  written into every ingest `meta.json`.
+
+## Stage 2d parser fixes (PARSER_VERSION 2c.1 -> 2d.1)
+
+- Admonition text on the directive line (`.. note:: inline text`) is now cleaned like any
+  other text (previously roles like `:idf:` leaked raw).
+- Role regexes allow a space between role name and backtick (`:example: `path`` form).
+- A directive nested inside a list item (figure, list-table, code-block, ...) now ends the
+  list and is parsed as its own block — previously its lines leaked into the list item text
+  (figure options `:alt:`/`:align:`/... and list-table options `:header-rows:` etc.).
+- Noise scan after fix (all block texts): 0 leftover `.. name::` lines (was 0), option-leaks
+  0 (was folded into role-fragment count), role fragments 161 -> 79, brace fragments 235
+  (151 of them inside verbatim code blocks, by design). Blocks: 9723, sections: 2819,
+  invariants: 0 violations.
 
 ## Known limitations
 

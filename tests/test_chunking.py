@@ -221,6 +221,7 @@ def _make_project(tmp_path: Path, with_manifest: bool = True) -> Path:
     (proj / "config" / "default.yaml").write_text(
         "llm: {model: qwen3:4b, think: false}\n"
         "embedder: bge-m3\n"
+        "embedders: {bge-m3: {doc_prefix: '', query_prefix: '', batch_size: 32}}\n"
         "chunking: {strategy: heading, heading_prefix: true, dedup: true}\n"
         "retriever: vector\nretrieval_depth: 20\ncontext_budget_tokens: 2048\nseed: 42\n",
         encoding="utf-8",
@@ -252,7 +253,7 @@ def test_ingest_byte_identical_rerun(tmp_path, capsys):
     assert rc1 == 0
     first = (proj / "data" / "chunks" / "heading" / "chunks.jsonl").read_bytes()
     meta1 = json.loads((proj / "data" / "chunks" / "heading" / "meta.json").read_text())
-    assert meta1["parser_version"] == "2c.1"
+    assert meta1["parser_version"] == "2d.1"
     assert meta1["corpus"]["commit"] == "abc123"
     rc2 = run_ingest(
         corpus_config_path=proj / "config" / "corpus.yaml",
