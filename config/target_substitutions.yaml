@@ -3,8 +3,6 @@
 # Proposed for review (Stage 2b): every key maps to "[KEY]" so no value is invented;
 # keys absent from this mapping are left as-is and counted as warnings.
 mapping:
-  IDF_PATH: "[IDF_PATH]"
-  IDF_TARGET: "[IDF_TARGET]"
   IDF_TARGET_ADDR_LEN: "[IDF_TARGET_ADDR_LEN]"
   IDF_TARGET_BOOT_PIN: "[IDF_TARGET_BOOT_PIN]"
   IDF_TARGET_CACHE_SIZE: "[IDF_TARGET_CACHE_SIZE]"

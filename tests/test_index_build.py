@@ -171,3 +171,53 @@ def test_run_index_unknown_embedder(tmp_path, capsys):
 def test_load_chunks_missing(tmp_path):
     with pytest.raises(FileNotFoundError, match="docsqa ingest"):
         load_chunks(tmp_path, "heading")
+
+
+def test_index_dry_run_counts_cache_with_fake_digest(tmp_path, capsys):
+    """Task K: --dry-run uses the real cache_key + doc prefix, writes nothing, and prints
+    hits/misses plus the measured-time estimate."""
+    from docsqa.index.build import run_index_dry_run
+    from docsqa.index.embed_cache import EmbedCache
+
+    _write_chunks(tmp_path, "heading", n=6)
+    cache_path = tmp_path / "cache.sqlite"
+    digest = "fake:bge-m3"
+    # pre-fill the cache for 2 of the 6 chunk texts (doc prefix of bge-m3 is "")
+    with EmbedCache(cache_path) as cache:
+        for i in (0, 3):
+            text = f"S{i}\n\nbody text {i} about uart pins and jtag"
+            cache.store(digest, "", text, [0.1, 0.2])
+    rc = run_index_dry_run(
+        embedder_name="bge-m3",
+        strategy="heading",
+        default_config_path=_default_yaml(tmp_path),
+        chunks_root=tmp_path / "chunks",
+        cache_path=cache_path,
+        model_digest=digest,
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "cache hits 2, misses 4" in out
+    assert "658 ms/chunk" in out and "2.6s" in out  # 4 * 658ms = 2.632s
+    assert "nothing written" in out
+    # nothing written: no index dirs appeared
+    assert not (tmp_path / "index").exists()
+
+
+def test_index_dry_run_missing_cache_all_misses(tmp_path, capsys):
+    from docsqa.index.build import run_index_dry_run
+
+    _write_chunks(tmp_path, "fixed", n=3)
+    rc = run_index_dry_run(
+        embedder_name="nomic-embed-text",
+        strategy="fixed",
+        default_config_path=_default_yaml(tmp_path),
+        chunks_root=tmp_path / "chunks",
+        cache_path=tmp_path / "does-not-exist.sqlite",
+        model_digest="fake:nomic-embed-text",
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "cache hits 0, misses 3" in out
+    assert "292 ms/chunk" in out
+    assert not (tmp_path / "does-not-exist.sqlite").exists()  # no cache file created

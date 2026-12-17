@@ -15,7 +15,9 @@ TARGET_NAME_PLACEHOLDER = "ESP32-series chip"
 
 # NOTE: key charset is \w (letters, digits, underscore) — [A-Z_]* missed digit-bearing keys
 # like {IDF_TARGET_SOC_HP_I2C_NUM} and lowercase ones like {IDF_TARGET_JTAG_PIN_Dneg}.
-SIMPLE_SUB_RE = re.compile(r"\{(IDF_TARGET\w*|IDF_PATH)\}")
+# The lookbehinds keep shell/CMake forms raw (decision 31 / task G): $ENV{IDF_PATH} and
+# ${IDF_TARGET} are never substituted.
+SIMPLE_SUB_RE = re.compile(r"(?<!\$)(?<!\$ENV)\{(IDF_TARGET\w*|IDF_PATH)\}")
 COMPLEX_SUB_RE = re.compile(r"\{IDF_TARGET\w*:[^}]*\}")
 CHIP_ROLE_NAME_RE = re.compile(r"^esp32[a-z0-9]*$")
 
@@ -30,10 +32,12 @@ _EM_RE = re.compile(r"(?<![\w*])\*([^*\n]+)\*(?![\w*])")
 _SUBREF_RE = re.compile(r"\|([^|]+)\|")
 _NAMED_REF_RE = re.compile(r"(?<![\w])([A-Za-z][\w.-]*|\[[^\]\n]{1,40}\])_(?!\w)")  # word_ / [X]_
 # malformed role without backticks (seen in corpus: :cpp:member:twai_...::range_low) —
-# restricted to known role names so CMake "TARGET_EXISTS:tgt"-style text is untouched
+# any :name: or :domain:name: prefix followed by a non-space target; the leading colon must
+# not be preceded by a word char, ':' or '.' so CMake "TARGET_EXISTS:tgt", MAC/hex literals
+# like F0:F5:BD and URLs are untouched. The role prefix is dropped, the target text is kept,
+# and an explicit-title " <target>" after it is dropped as well.
 _ROLE_NOBACKTICK_RE = re.compile(
-    r":(?:[\w-]+:)?(?:func|member|type|macro|class|enum|struct|enumerator|ref|any|data|attr|exc|obj):"
-    r"(?=[A-Za-z_~!])"
+    r"(?<![\w:.]):[A-Za-z_][\w-]*(?::[A-Za-z_][\w-]*)?:(?=[^\s<`])([^\s<`]+)?(?: <[^>`]*>)?"
 )
 _CHIP_BARE_RE = re.compile(r"(?<![\w:]):(esp32[a-z0-9]*):(?![`:\w])")
 
@@ -128,13 +132,25 @@ def render_complex_substitution(form: str) -> tuple[str, bool]:
     return f"({'; '.join(overrides)})", False
 
 
-def apply_substitutions(text: str, mapping: dict[str, str]) -> tuple[str, dict[str, int], int, int]:
+def def_usage_re(defs: dict[str, str]) -> re.Pattern:
+    """Regex matching ``{KEY}`` usages for keys with an in-file definition (decision 33).
+
+    Same $/ $ENV lookbehind guard as SIMPLE_SUB_RE: shell/CMake forms stay raw.
+    """
+    keys = "|".join(re.escape(k) for k in sorted(defs, key=len, reverse=True))
+    return re.compile(rf"(?<!\$)(?<!\$ENV)\{{({keys})\}}")
+
+
+def apply_substitutions(
+    text: str, mapping: dict[str, str], defs: dict[str, str] | None = None
+) -> tuple[str, dict[str, int], int, int]:
     """Replace ``{IDF_TARGET_*}`` keys. Returns (text, counts, complex_left, complex_rendered).
 
     ``IDF_TARGET_NAME`` always maps to the neutral placeholder (decision 12); other simple keys
     use ``mapping`` (config/target_substitutions.yaml); unmapped keys are left as-is and
     counted. Complex ``{KEY:...}`` forms are rendered per decision 15 (all values), or left
-    as-is and counted when every value is a placeholder.
+    as-is and counted when every value is a placeholder. ``{KEY}`` usages whose KEY has an
+    in-file definition (``defs``, decision 33) resolve to that definition's rendered string.
     """
     counts: dict[str, int] = {}
     complex_left = 0
@@ -160,6 +176,14 @@ def apply_substitutions(text: str, mapping: dict[str, str]) -> tuple[str, dict[s
         return mapping.get(key, m.group(0))
 
     out = COMPLEX_SUB_RE.sub(repl_complex, text)
+    if defs:
+
+        def repl_def(m: re.Match) -> str:
+            key = m.group(1)
+            counts[key] = counts.get(key, 0) + 1
+            return defs[key]
+
+        out = def_usage_re(defs).sub(repl_def, out)
     out = SIMPLE_SUB_RE.sub(repl, out)
     # collapse the duplicated word from "{IDF_TARGET_NAME} chip" -> "ESP32-series chip chip"
     # exactly at substitution time (sentinel guarantees only substituted occurrences match)
@@ -204,7 +228,7 @@ def strip_inline(text: str, chip_roles: frozenset[str] | set[str] = frozenset())
     t = _EM_RE.sub(lambda m: m.group(1), t)
     t = _SUBREF_RE.sub(lambda m: m.group(1), t)
     t = _NAMED_REF_RE.sub(lambda m: m.group(1), t)  # word_ / [X]_ -> keep visible text
-    t = _ROLE_NOBACKTICK_RE.sub("", t)  # malformed :domain:role:target (no backticks)
+    t = _ROLE_NOBACKTICK_RE.sub(lambda m: m.group(1) or "", t)  # malformed role, no backticks
 
     def bare_chip(m: re.Match) -> str:
         name = m.group(1)
@@ -216,10 +240,10 @@ def strip_inline(text: str, chip_roles: frozenset[str] | set[str] = frozenset())
 
 
 def clean_text(
-    raw: str, mapping: dict[str, str], chip_roles: set[str]
+    raw: str, mapping: dict[str, str], chip_roles: set[str], defs: dict[str, str] | None = None
 ) -> tuple[str, dict[str, int], int, int]:
     """Substitute chip keys, strip inline markup, and join wrapped lines with single spaces."""
-    substituted, counts, complex_left, complex_rendered = apply_substitutions(raw, mapping)
+    substituted, counts, complex_left, complex_rendered = apply_substitutions(raw, mapping, defs)
     stripped = strip_inline(substituted, chip_roles)
     text = re.sub(r"\s*\n\s*", " ", stripped).strip()
     return text, counts, complex_left, complex_rendered

@@ -174,4 +174,10 @@ def load_target_substitutions(path: Path | str) -> TargetSubstitutions:
     cfg = TargetSubstitutions(**_load_yaml(Path(path)))
     if "IDF_TARGET_NAME" in cfg.mapping:
         raise ValueError("IDF_TARGET_NAME is handled by the parser (decision 12), remove it")
+    bad = sorted(k for k in cfg.mapping if not k.startswith("IDF_TARGET_"))
+    if bad:
+        raise ValueError(
+            "target_substitutions.yaml keys must start with IDF_TARGET_ "
+            f"(ordinary variables like IDF_PATH would corrupt $ENV{{...}} text): {bad}"
+        )
     return cfg

@@ -25,6 +25,10 @@ from docsqa.index.embed_cache import EmbedCache
 from docsqa.index.embedder import Embedder, OllamaEmbedder
 from docsqa.llm import OllamaClient, OllamaError
 
+# measured ms/chunk from Stage 3a calibration (docs/stage3-retrieval.md), used only by
+# `docsqa index --dry-run` for the time estimate
+MEASURED_MS_PER_CHUNK = {"bge-m3": 658.0, "nomic-embed-text": 292.0}
+
 
 def _err(msg: str) -> None:
     print(f"error: {msg}", file=sys.stderr)
@@ -50,6 +54,67 @@ def load_chunks(chunks_root: Path, strategy: str) -> tuple[list[dict], dict]:
     ]
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     return chunks, meta
+
+
+def run_index_dry_run(
+    embedder_name: str,
+    strategy: str,
+    default_config_path: Path | str = "config/default.yaml",
+    chunks_root: Path | str = "data/chunks",
+    cache_path: Path | str = "data/embed_cache.sqlite",
+    model_digest: str | None = None,  # tests inject a digest; None -> read from Ollama
+) -> int:
+    """`docsqa index --dry-run`: count cache hits/misses for the given embedder+chunking
+    using the SAME cache_key function and doc prefix as the real indexing, print the
+    estimated embedding time from measured ms/chunk, and write NOTHING."""
+    try:
+        cfg = load_default_config(default_config_path)
+    except Exception as exc:
+        _err(f"cannot load config: {exc}")
+        return 1
+    if embedder_name not in cfg.embedders:
+        _err(f"unknown embedder {embedder_name!r} — known: {sorted(cfg.embedders)}")
+        return 1
+    entry = cfg.embedders[embedder_name]
+    try:
+        chunks, _meta = load_chunks(Path(chunks_root), strategy)
+    except FileNotFoundError as exc:
+        _err(str(exc))
+        return 1
+    if model_digest is None:
+        client = OllamaClient(cfg.ollama_host)
+        try:
+            model_digest = client.model_info(embedder_name).digest
+        except OllamaError as exc:
+            _err(str(exc))
+            return 1
+    cache_path = Path(cache_path)
+    cache = EmbedCache(cache_path) if cache_path.is_file() else None
+    prefix = entry.doc_prefix  # same prefix embed_documents uses (decision 18)
+    hits = misses = 0
+    for c in chunks:
+        # EmbedCache.lookup uses the same cache_key(model_digest, prefix, text) as the real run
+        if cache is not None and cache.lookup(model_digest, prefix, c["text"]) is not None:
+            hits += 1
+        else:
+            misses += 1
+    if cache is not None:
+        cache.close()
+    ms = MEASURED_MS_PER_CHUNK.get(embedder_name)
+    if ms is None:
+        _err(
+            f"no measured ms/chunk for embedder {embedder_name!r} — known: "
+            f"{sorted(MEASURED_MS_PER_CHUNK)}"
+        )
+        return 1
+    est_seconds = misses * ms / 1000.0
+    print(
+        f"[dry-run {embedder_name}/{strategy}] chunks {len(chunks)}: cache hits {hits}, "
+        f"misses {misses}; model digest {model_digest}; "
+        f"estimated embed time {est_seconds:.1f}s ({ms:.0f} ms/chunk x {misses} misses); "
+        "nothing written"
+    )
+    return 0
 
 
 def run_index(

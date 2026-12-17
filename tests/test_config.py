@@ -134,3 +134,17 @@ def test_bm25_hybrid_sections_validate(tmp_path):
     p2.write_text(_BASE + "bm25: {k1: 2.0, nope: 1}\n", encoding="utf-8")
     with pytest.raises(ValidationError):
         load_default_config(p2)
+
+
+def test_target_substitutions_rejects_non_idf_target_keys(tmp_path):
+    from docsqa.config import load_target_substitutions
+
+    p = tmp_path / "subs.yaml"
+    p.write_text('mapping:\n  IDF_PATH: "[IDF_PATH]"\n  IDF_TARGET_XTAL_FREQ: "[X]"\n')
+    with pytest.raises(ValueError, match="IDF_TARGET_"):
+        load_target_substitutions(p)
+    p.write_text('mapping:\n  IDF_TARGET: "[IDF_TARGET]"\n')
+    with pytest.raises(ValueError, match="IDF_TARGET_"):
+        load_target_substitutions(p)
+    p.write_text('mapping:\n  IDF_TARGET_XTAL_FREQ: "[X]"\n')
+    assert load_target_substitutions(p).mapping == {"IDF_TARGET_XTAL_FREQ": "[X]"}

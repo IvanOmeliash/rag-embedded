@@ -15,10 +15,14 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from docsqa.corpus.inline import clean_text, discover_chip_roles
+from docsqa.corpus.inline import (
+    clean_text,
+    discover_chip_roles,
+    render_complex_substitution,
+)
 
 MAX_INCLUDE_DEPTH = 5  # decision 13
-PARSER_VERSION = "2e.1"  # written into every ingest output; bumped when parser output changes
+PARSER_VERSION = "2e.2"  # written into every ingest output; bumped when parser output changes
 
 ADMONITIONS = {
     "note",
@@ -42,6 +46,8 @@ _DIRECTIVE_RE = re.compile(r"^(\s*)\.\.\s+([\w-]+)::\s*(.*)$")
 _COMMENT_RE = re.compile(r"^\s*\.\.(?:\s|$)")
 _TARGET_RE = re.compile(r"^\s*\.\.\s+_[^:]+:\s*$")
 _SUBST_DEF_RE = re.compile(r"^\s*\|[^|]+\|\s+(?:replace|image|unicode)::")
+# standalone substitution definition line: the whole line is one {KEY:...} form (decision 33)
+_STANDALONE_DEF_RE = re.compile(r"^\s*(\{[A-Za-z_][A-Za-z0-9_]*:[^{}]*\})\s*$")
 _INCLUDE_RE = re.compile(r"^(\s*)\.\. include::\s*(\S+)(.*)$")
 _OPTION_RE = re.compile(r"^\s+:([\w-]+):\s*(.*)$")
 
@@ -115,15 +121,24 @@ def _indent_of(line: _Line) -> int:
 class _Ctx:
     """Shared parse context: stats, warnings, substitutions, chip roles."""
 
-    def __init__(self, file_rel: str, mapping: dict[str, str], chip_roles: set[str]):
+    def __init__(
+        self,
+        file_rel: str,
+        mapping: dict[str, str],
+        chip_roles: set[str],
+        defs: dict[str, str] | None = None,
+    ):
         self.file_rel = file_rel
         self.mapping = mapping
         self.chip_roles = chip_roles
+        self.defs = defs or {}  # in-file substitution definitions (decision 33)
+        self.pending_only: list[str] = []  # only-conditions waiting for their section's content
         self.stats: dict = {
             "dropped": {},  # kind -> [occurrences, dropped_chars]
             "includes": 0,
             "include_options": {},
             "substitutions": {},
+            "substitution_definitions": {},  # decision 33: standalone def lines consumed per key
             "unmapped_substitutions": {},
             "complex_substitutions": 0,
             "complex_substitutions_rendered": 0,
@@ -140,7 +155,7 @@ class _Ctx:
 
     def clean(self, raw: str, lineno: int) -> str:
         text, counts, complex_left, complex_rendered = clean_text(
-            raw, self.mapping, self.chip_roles
+            raw, self.mapping, self.chip_roles, self.defs
         )
         for k, v in counts.items():
             self.stats["substitutions"][k] = self.stats["substitutions"].get(k, 0) + v
@@ -329,7 +344,7 @@ class _BlockParser:
             self.ctx.drop("comment", self.lines[start : self.pos])
             return []
         if _LIST_ITEM_RE.match(line.text) and _indent_of(line) == indent:
-            return [self._parse_list(indent)]
+            return self._parse_list(indent)
         if _GRID_LINE_RE.match(line.text):
             return [self._parse_grid_table()]
         if _SIMPLE_BORDER_RE.match(line.text.strip()):
@@ -393,7 +408,10 @@ class _BlockParser:
                 b.char_start = min(b.char_start, start)
                 b.char_end = max(b.char_end, end)
             if not blocks:
-                blocks = [Block("paragraph", f"[only: {args}]", start, end)]
+                # the body starts with a heading (or is empty): the section splitter cuts the
+                # body at that heading, so no block exists here. Never emit a dangling
+                # marker; hand the condition to the section the heading opens (task H).
+                self.ctx.pending_only.append(args)
             return blocks
         if name == "list-table":
             return [self._list_table_block(body, consumed)]
@@ -430,9 +448,22 @@ class _BlockParser:
         start, end = self._range(consumed)
         return Block("table", "\n".join(" | ".join(r) for r in rows if r), start, end)
 
-    def _parse_list(self, indent: int) -> Block:
+    def _parse_list(self, indent: int) -> list[Block]:
+        """Parse a list; a literal block introduced by ``::`` inside an item becomes its own
+        verbatim code block between the list items around it (task I)."""
+        blocks: list[Block] = []
         lines: list[str] = []
         start_line = self.pos
+
+        def flush_list() -> None:
+            nonlocal lines, start_line
+            if lines:
+                consumed = self.lines[start_line : self.pos]
+                start, end = self._range(consumed)
+                blocks.append(Block("list", "\n".join(lines), start, end))
+            lines = []
+            start_line = self.pos
+
         while self.pos < len(self.lines):
             line = self.lines[self.pos]
             if not line.text.strip():
@@ -457,7 +488,6 @@ class _BlockParser:
             cur_indent = _indent_of(line)
             lm = _LIST_ITEM_RE.match(line.text)
             if lm and cur_indent == indent:
-                depth = 0
                 lines.append("- " + self.ctx.clean(lm.group(2), line.lineno))
                 self.pos += 1
                 continue
@@ -469,15 +499,42 @@ class _BlockParser:
             if cur_indent > indent and _DIRECTIVE_RE.match(line.text):
                 break  # nested directive (figure, list-table, code-block, ...): end the list
             if cur_indent > indent:
+                stripped = line.text.strip()
+                if stripped == "::" or (lines and lines[-1].endswith("::")):
+                    # literal block inside the list item: close the item text ("::" -> ":"),
+                    # emit the indented body verbatim as its own code block, then resume
+                    if lines and lines[-1].endswith("::"):
+                        lines[-1] = lines[-1][:-2] + ":"
+                    flush_list()
+                    self.pos += 1
+                    body_start = self.pos
+                    while self.pos < len(self.lines) and (
+                        not self.lines[self.pos].text.strip()
+                        or _indent_of(self.lines[self.pos]) > indent
+                    ):
+                        self.pos += 1
+                    body = [ln for ln in self.lines[body_start : self.pos] if ln.text.strip()]
+                    if body:
+                        cstart, cend = self._range(body)
+                        blocks.append(
+                            Block(
+                                "code",
+                                "\n".join(ln.text for ln in body),
+                                cstart,
+                                cend,
+                                lang=None,
+                            )
+                        )
+                    start_line = self.pos
+                    continue
                 # continuation of previous item
                 if lines:
-                    lines[-1] += " " + self.ctx.clean(line.text.strip(), line.lineno)
+                    lines[-1] += " " + self.ctx.clean(stripped, line.lineno)
                 self.pos += 1
                 continue
             break
-        consumed = self.lines[start_line : self.pos]
-        start, end = self._range(consumed)
-        return Block("list", "\n".join(lines), start, end)
+        flush_list()
+        return blocks
 
     def _parse_grid_table(self) -> Block:
         start_line = self.pos
@@ -759,6 +816,30 @@ def parse_text(
     ctx = _Ctx(file_rel, mapping, chip_roles)
     lines = _split_lines(text)
     expanded = _expand_includes(lines, file_dir, file_rel, ctx, 0, [])
+    # pass 1 (decision 33): collect standalone substitution definition lines. Only lines
+    # eligible for content count, so a definition-looking line inside a code block stays.
+    pre_eligible = _compute_eligible(expanded)
+    defs: dict[str, str] = {}
+    def_line_idx: set[int] = set()
+    for i, ln in enumerate(expanded):
+        if not pre_eligible[i]:
+            continue
+        m = _STANDALONE_DEF_RE.match(ln.text)
+        if not m:
+            continue
+        form = m.group(1)
+        key = form[1:].split(":", 1)[0]
+        rendered, untouched = render_complex_substitution(form)
+        if not untouched:
+            defs[key] = rendered
+        ctx.stats["substitution_definitions"][key] = (
+            ctx.stats["substitution_definitions"].get(key, 0) + 1
+        )
+        def_line_idx.add(i)
+    if def_line_idx:
+        expanded = [ln for i, ln in enumerate(expanded) if i not in def_line_idx]
+    ctx.defs = defs
+    # pass 2 happens in _Ctx.clean via ctx.defs, so a usage before its definition resolves too
     eligible = _compute_eligible(expanded)
     events = _find_headings(expanded, ctx, eligible)
 
@@ -788,7 +869,15 @@ def parse_text(
         seen[key] = seen.get(key, 0) + 1
         suffix = "" if seen[key] == 1 else f"#{seen[key]}"
         base = f"{file_rel} > {' > '.join(heading_path)}" if heading_path else file_rel
+        # conditions left pending by a previous section's .. only:: (task H)
+        pending = ctx.pending_only
+        ctx.pending_only = []
         blocks = _BlockParser(body, ctx).parse()
+        # a .. only:: whose body starts with this heading left its condition pending (task H):
+        # prefix the first content block of the section that heading opens
+        if pending and blocks:
+            for cond in pending:
+                blocks[0].text = f"[only: {cond}] {blocks[0].text}"
         # a body containing expanded include lines can extend past the next heading's
         # start (included lines carry the directive line's range): extend the end so the
         # block-in-section invariant holds (decisions 13-14)

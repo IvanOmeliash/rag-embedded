@@ -49,6 +49,11 @@ def build_parser() -> argparse.ArgumentParser:
     index.add_argument("--out", default="data/index", help="index output root")
     index.add_argument("--cache", default="data/embed_cache.sqlite", help="embed cache path")
     index.add_argument("--manifest", default="corpus/MANIFEST.json", help="corpus manifest")
+    index.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="only count embed-cache hits/misses and estimate time; write nothing",
+    )
     search = sub.add_parser("search", help="debugging retrieval over a built index (Stage 3c)")
     search.add_argument("query", help="the query text")
     search.add_argument(
@@ -112,13 +117,21 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "index":
         from docsqa.config import load_default_config
-        from docsqa.index.build import run_index
+        from docsqa.index.build import run_index, run_index_dry_run
 
         try:
             cfg = load_default_config(args.default_config)
         except Exception as exc:
             print(f"error: cannot load config: {exc}", file=sys.stderr)
             return 1
+        if args.dry_run:
+            return run_index_dry_run(
+                embedder_name=args.embedder or cfg.embedder,
+                strategy=args.chunking or cfg.chunking.strategy,
+                default_config_path=args.default_config,
+                chunks_root=args.chunks_root,
+                cache_path=args.cache,
+            )
         return run_index(
             embedder_name=args.embedder or cfg.embedder,
             strategy=args.chunking or cfg.chunking.strategy,

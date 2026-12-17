@@ -249,3 +249,88 @@ def test_code_content_never_triggers_heading_warnings():
     assert len(code_blocks) == 2
     assert "=====" in code_blocks[0].text and "-----" in code_blocks[0].text
     assert "-----" in code_blocks[1].text
+
+
+def test_standalone_definition_consumed_and_usage_resolved():
+    """Decision 33: a standalone {KEY:...} line is removed (counted, not warned); {KEY}
+    usages in the same file resolve to the decision-15 rendered value, even before the
+    definition line; keys without in-file definition keep the neutral [KEY] token."""
+    from docsqa.corpus.rst import parse_text
+
+    text = (
+        "Intro\n=====\n\n"
+        "Operate at up to {IDF_TARGET_MAX_FREQ} MHz today.\n\n"
+        '{IDF_TARGET_MAX_FREQ:default="60", esp32="10", esp32s2="40"}\n\n'
+        "Other key {IDF_TARGET_HEAP_SIZE} stays neutral.\n"
+    )
+    doc = parse_text(
+        text,
+        file_rel="t.rst",
+        file_dir=FIX,
+        mapping={"IDF_TARGET_HEAP_SIZE": "[IDF_TARGET_HEAP_SIZE]"},
+    )
+    sec = next(s for s in doc.sections if s.title == "Intro")
+    body = "\n".join(b.text for b in sec.blocks)
+    assert "{IDF_TARGET_MAX_FREQ:" not in body  # definition line removed, no junk paragraph
+    assert "60 (default; esp32: 10; esp32s2: 40) MHz" in body  # usage before definition resolved
+    assert "[IDF_TARGET_HEAP_SIZE]" in body
+    assert doc.stats["substitution_definitions"] == {"IDF_TARGET_MAX_FREQ": 1}
+    assert not doc.warnings
+
+
+def test_only_marker_with_heading_body_prefixes_next_section():
+    """Task H: `.. only:: X` whose body starts with a heading must not leave a dangling
+    marker in the previous section; the condition prefixes the first content block of the
+    section that heading opens."""
+    from docsqa.corpus.rst import parse_text
+
+    text = (
+        "Sleep Wake-up\n==============\n\n"
+        "Some intro paragraph.\n\n"
+        ".. only:: SOC_TOUCH_SUPPORT_DENOISE_CHAN\n\n"
+        "    .. _touch-denoise-chan:\n\n"
+        "    Denoise Channel Configuration\n"
+        "    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\n"
+        "    The denoise channel suppresses background noise.\n"
+    )
+    doc = parse_text(text, file_rel="t.rst", file_dir=FIX, mapping={})
+    sleep = next(s for s in doc.sections if s.title == "Sleep Wake-up")
+    texts = [b.text for b in sleep.blocks]
+    assert not any(t == "[only: SOC_TOUCH_SUPPORT_DENOISE_CHAN]" for t in texts)
+    assert not any(t.startswith("[only:") for t in texts)
+    den = next(s for s in doc.sections if s.title == "Denoise Channel Configuration")
+    assert den.blocks[0].text.startswith("[only: SOC_TOUCH_SUPPORT_DENOISE_CHAN] ")
+    assert "denoise channel suppresses background noise" in den.blocks[0].text
+
+
+def test_literal_block_inside_list_item_becomes_code_block():
+    """Task I: `::` inside a list item yields a verbatim code block after the item text,
+    and the list continues afterwards."""
+    from docsqa.corpus.rst import parse_text
+
+    text = (
+        "Steps\n=====\n\n"
+        "1. Enable CONFIG_PM_ENABLE\n"
+        "2. Configure ``max_freq_mhz`` as follows:\n\n"
+        "  ::\n\n"
+        "    esp_pm_config_t pm_config = {\n"
+        "            .max_freq_mhz = CONFIG_EXAMPLE_MAX_CPU_FREQ_MHZ\n"
+        "    };\n"
+        "    ESP_ERROR_CHECK(esp_pm_configure(&pm_config));\n"
+        "3. Additional parameters\n"
+    )
+    doc = parse_text(text, file_rel="t.rst", file_dir=FIX, mapping={})
+    sec = next(s for s in doc.sections if s.title == "Steps")
+    kinds = [b.kind for b in sec.blocks]
+    assert kinds == ["list", "code", "list"], kinds
+    lst0 = sec.blocks[0].text
+    assert "as follows:" in lst0 and "::" not in lst0
+    code = sec.blocks[1].text
+    assert "esp_pm_config_t pm_config = {" in code
+    assert ".max_freq_mhz = CONFIG_EXAMPLE_MAX_CPU_FREQ_MHZ" in code
+    assert "ESP_ERROR_CHECK(esp_pm_configure(&pm_config));" in code
+    assert "\n" in code  # line breaks kept verbatim
+    assert "Additional parameters" in sec.blocks[2].text
+    # range invariants: blocks ordered and inside the section range
+    for b in sec.blocks:
+        assert sec.char_start <= b.char_start <= b.char_end <= sec.char_end

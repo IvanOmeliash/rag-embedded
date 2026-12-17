@@ -165,6 +165,83 @@ Changed chunk texts vs 2d.1: heading 999/2896, heading_overlap 1018/2897, fixed
 measured Stage 3 rates. Indexes are NOT rebuilt automatically; new collections are
 named `...__p2e.1`.
 
+## Stage 2f parser pass 2 (PARSER_VERSION 2e.1 -> 2e.2)
+
+Evidence-first pass over substitution definitions/usages, role shapes, shell variables,
+`.. only::` markers and literal blocks in lists (decisions 31-33).
+
+1. **Definitions vs usages (decision 33).** Corpus scan over the 197 in-scope files:
+   69 standalone definition lines (`{KEY:...}` alone on a line, 62 distinct keys, all
+   `IDF_TARGET_*`), 1 inline definition (inside a sentence), 91 `{KEY}` usages of keys
+   WITH an in-file definition, 1081 usages of 74 distinct keys WITHOUT one (mostly
+   build-time SOC keys plus CMake/shell vars like `COMPONENT_TARGET`, `IDF_PATH`,
+   `CONFIG_XTAL_FREQ`). Hypothesis held. Fix: pass 1 collects standalone definition lines
+   (only on content-eligible lines, so code blocks are untouched), renders each with the
+   decision-15 renderer, removes the line (counted in `stats.substitution_definitions`,
+   not a warning); pass 2 resolves every `{KEY}` usage via `defs` in `apply_substitutions`,
+   so a usage before its definition resolves too. Usages without an in-file definition keep
+   the neutral `[KEY]` token. Post-fix `[KEY]` tokens in non-code block text (top):
+   IDF_TARGET_CONFIG_BOOTLOADER_OFFSET_IN_FLASH 10, IDF_TARGET_PATH_NAME 7,
+   IDF_TARGET_SOC_CPU_WATCHPOINTS_NUM 6, IDF_TARGET_SOC_MEMSPI_ENCRYPTION_ALIGNMENT 5,
+   IDF_TARGET_TOOLCHAIN_PREFIX 4, ...
+2. **Role shapes (task F).** The four strings seen in `golden find` no longer occur in
+   2e.1 block text (verified by direct scan). The no-backtick role fallback is now general:
+   any `:name:` / `:domain:name:` followed by a non-space target drops the prefix and keeps
+   the target (plus optional ` <target>`); the leading colon must not be preceded by a word
+   char/`:`/`.` so `$<TARGET_EXISTS:tgt>`, MAC literals (`F0:F5:BD:...`) and URLs survive.
+   Final scan `:[A-Za-z_][A-Za-z0-9_]*(:[A-Za-z_][A-Za-z0-9_]*)?:\S` over non-code blocks:
+   83 matches, ALL explained — they are `::` inside resolved `:cpp:member:` bodies
+   (`gptimer_config_t::flags::allow_pd` -> `:flags::`, 51+10+... ) and hex/MAC literals
+   (`:F5:BD:0`). Zero role leaks. Regression tests added with the four real strings.
+3. **Shell/CMake variables (task G, decision 31).** `config/target_substitutions.yaml` no
+   longer contains `IDF_PATH`/`IDF_TARGET`, and the loader rejects any key not starting with
+   `IDF_TARGET_`. `SIMPLE_SUB_RE` and the definition-usage regex carry `(?<!\$)(?<!\$ENV)`
+   lookbehinds, so `$ENV{IDF_PATH}` and `${IDF_TARGET}` stay raw. In the 2e.1 chunks.jsonl
+   the corrupted `$ENV[`/`$[` forms occurred in 5 (heading) / 6 (heading_overlap) /
+   5 (fixed) chunk texts, distinct vars: IDF_PATH (4-5 per strategy), IDF_TARGET (1).
+   After the fix, build-system.rst "Mandatory Parts" renders
+   `include($ENV{IDF_PATH}/tools/cmake/project.cmake)` verbatim. Remaining `{...}` fragments
+   (report only): `{CONFIG_XTAL_FREQ}` (8, Kconfig symbol in list-table cells of
+   low-power-mode-soc.rst — the docs build hyperlinks it as a config option; leaving raw is
+   correct), `{IDF_TOOLS_PATH}` (6, all in `${IDF_TOOLS_PATH}` env-var form in
+   idf-tools.rst, now protected), `{out}` (4, inside `:math:` roles in ppa.rst — LaTeX
+   subscripts rendered by MathJax; leaving raw is correct). Policy proposal: leave all
+   non-`IDF_TARGET` brace forms raw (they are env vars, Kconfig symbols or math).
+4. **Dangling `[only: ...]` markers (task H).** A `.. only::` whose body starts with a
+   heading produced a lone `[only: X]` paragraph at the end of the previous section
+   (cap_touch_sens.rst "Sleep Wake-up Configuration" / SOC_TOUCH_SUPPORT_DENOISE_CHAN).
+   Fix: an empty-content `only` body no longer emits a block; the condition is queued and
+   prefixes the first content block of the section the heading opens. Post-fix: 0 lone
+   `[only:]` blocks from `.. only::` directives (313 remain from `{IDF_TARGET_PATH_NAME}.inc`
+   variant wrappers with empty start-after/end-before slices — decision 13 mechanism, out
+   of scope).
+5. **Literal block inside a list item (task I).** `::` + indented code inside a list item
+   was flattened into the item prose (low-power-mode-soc.rst "DFS Configuration").
+   Fix: `_parse_list` now closes the item text at `::` (collapsed to `:`), emits the
+   indented body as a verbatim `code` block (line breaks kept) and resumes the list.
+   Post-fix DFS Configuration: `[paragraph, list, paragraph, list, code]` with the
+   `esp_pm_config_t` body as its own code block. Remaining `::` in non-code text are C++
+   scope qualifiers (`std::jthread`), not literal blocks.
+6. **`docsqa index --dry-run` (task K).** Counts cache hits/misses per embedder+chunking
+   using `EmbedCache.lookup` (same `cache_key(model_digest, prefix, text)` and doc prefix as
+   the real run), reads the model digest from Ollama (clean one-line error if unreachable),
+   writes nothing (no cache file created if absent), and prints the estimate at the measured
+   Stage 3a rates (bge-m3 658 ms/chunk, nomic-embed-text 292 ms/chunk).
+
+Re-ingest stats (2e.2): heading 2952 -> 2877 chunks (75 merged), heading_overlap
+2952 -> 2878 (74), fixed 2048 -> 2048 (0); chars 2570382 -> 2513558 (heading); tokens
+min/p50/p95/max: heading 3/155/381/400, heading_overlap 3/158/390/449,
+fixed 2/256/256/256; above-limit 0/82/0 (heading_overlap max = 400 + 49 overlap, by design).
+Byte-identical rerun verified by sha256 (twice, identical).
+
+**Section-id stability check (2e.1 -> 2e.2): 0 of 2819 section_ids changed** (diff of the sorted
+id sets from a HEAD worktree vs the working tree is empty). `docsqa golden check`:
+result OK, 0 errors (all 24 dev gold_sources resolve; 7 pre-existing quota warnings).
+
+Dry-run numbers (2e.2 chunks, existing cache): bge-m3 heading 1713 hits/1164 misses ~765.9s,
+heading_overlap 1696/1182 ~777.8s, fixed 618/1430 ~940.9s; nomic-embed-text heading
+1713/1164 ~339.9s, heading_overlap 1695/1183 ~345.4s, fixed 618/1430 ~417.6s.
+
 ## Known limitations
 
 - "heading underline too short" warnings are false positives from code/log lines followed by

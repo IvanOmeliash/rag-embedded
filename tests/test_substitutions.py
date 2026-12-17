@@ -167,3 +167,85 @@ def test_malformed_role_without_backticks():
     assert clean_text("the $<TARGET_EXISTS:tgt> expression", {}, frozenset())[0] == (
         "the $<TARGET_EXISTS:tgt> expression"
     )
+
+
+def test_role_shapes_all_handled_real_strings():
+    """Task F regression: the four real leaked strings from `docsqa golden find` must not
+    survive in cleaned block text, in any role shape."""
+    from docsqa.corpus.inline import clean_text
+
+    cases = [
+        # exact leaked strings (no backticks / explicit title without backticks)
+        (
+            ":example:protocols/sockets/tcp_client_multi_net",
+            "protocols/sockets/tcp_client_multi_net",
+        ),
+        (":idf_file:/tools/cmake/project.cmake", "/tools/cmake/project.cmake"),
+        (":cpp:func:touch_sensor_config_filter", "touch_sensor_config_filter"),
+        (":component_file:prov_pvnr.c <bt/esp_ble_mesh/core/prov_pvnr.c>", "prov_pvnr.c"),
+        # same roles in their proper backticked forms
+        (
+            ":example:`protocols/sockets/tcp_client_multi_net`",
+            "protocols/sockets/tcp_client_multi_net",
+        ),
+        (":idf_file:`/tools/cmake/project.cmake`", "/tools/cmake/project.cmake"),
+        (":cpp:func:`touch_sensor_config_filter`", "touch_sensor_config_filter"),
+        (":component_file:`prov_pvnr.c <bt/esp_ble_mesh/core/prov_pvnr.c>`", "prov_pvnr.c"),
+    ]
+    for raw, expected in cases:
+        out = clean_text(raw, {}, frozenset())[0]
+        assert out == expected, (raw, out)
+        assert ":" not in out.split(expected)[0], (raw, out)  # no role prefix leaked
+    # all role shapes: plain, domain-prefixed, explicit title, ~/! prefixes
+    assert clean_text("a :ref:`some-label` b", {}, frozenset())[0] == "a some-label b"
+    assert clean_text("a :cpp:func:`x` b", {}, frozenset())[0] == "a x b"
+    assert clean_text("a :role:`T <tgt>`_ b", {}, frozenset())[0] == "a T b"
+    assert clean_text("a :cpp:func:`~ns::thing` b", {}, frozenset())[0] == "a thing b"
+    assert clean_text("a :cpp:func:`!ns::thing` b", {}, frozenset())[0] == "a ns::thing b"
+    # no-backtick role: prefix dropped, target kept; CMake/MAC forms untouched
+    assert clean_text("set :cpp:member:cfg::flag to 1", {}, frozenset())[0] == (
+        "set cfg::flag to 1"
+    )
+    assert clean_text("the $<TARGET_EXISTS:tgt> expr", {}, frozenset())[0] == (
+        "the $<TARGET_EXISTS:tgt> expr"
+    )
+    assert clean_text("mac F0:F5:BD:06:F5:46 here", {}, frozenset())[0] == (
+        "mac F0:F5:BD:06:F5:46 here"
+    )
+
+
+def test_dollar_env_and_braced_vars_never_substituted():
+    """Task G: {KEY} preceded by $ or $ENV stays raw (protects $ENV{IDF_PATH})."""
+    from docsqa.corpus.inline import apply_substitutions
+
+    mapping = {"IDF_TARGET_XTAL_FREQ": "[XTAL]", "IDF_PATH": "[IDF_PATH]"}
+    out, counts, _l, _r = apply_substitutions(
+        "include($ENV{IDF_PATH}/tools/cmake/project.cmake) and ${IDF_TARGET_XTAL_FREQ} MHz",
+        mapping,
+    )
+    assert out == (
+        "include($ENV{IDF_PATH}/tools/cmake/project.cmake) and ${IDF_TARGET_XTAL_FREQ} MHz"
+    )
+    assert counts == {}  # guarded forms are not even counted as substitutions
+    out2, counts2, _l, _r = apply_substitutions("{IDF_TARGET_XTAL_FREQ} MHz", mapping)
+    assert out2 == "[XTAL] MHz" and counts2 == {"IDF_TARGET_XTAL_FREQ": 1}
+
+
+def test_in_file_definition_usages_resolve():
+    """Decision 33: {KEY} with an in-file definition resolves to the rendered value."""
+    from docsqa.corpus.inline import apply_substitutions
+
+    defs = {"IDF_TARGET_MAX_FREQ": "60 (default; esp32: 10; esp32s2: 40)"}
+    out, counts, _l, _r = apply_substitutions(
+        "operate at up to {IDF_TARGET_MAX_FREQ} MHz", {}, defs
+    )
+    assert out == "operate at up to 60 (default; esp32: 10; esp32s2: 40) MHz"
+    assert counts == {"IDF_TARGET_MAX_FREQ": 1}
+    # without a definition the neutral mapping token remains
+    out2, _c, _l, _r = apply_substitutions(
+        "up to {IDF_TARGET_MAX_FREQ} MHz", {"IDF_TARGET_MAX_FREQ": "[IDF_TARGET_MAX_FREQ]"}
+    )
+    assert out2 == "up to [IDF_TARGET_MAX_FREQ] MHz"
+    # $ENV guard applies to definition usages too
+    out3, _c, _l, _r = apply_substitutions("$ENV{IDF_TARGET_MAX_FREQ}", {}, defs)
+    assert out3 == "$ENV{IDF_TARGET_MAX_FREQ}"
