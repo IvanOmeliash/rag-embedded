@@ -1,0 +1,86 @@
+{
+  "B": 10000,
+  "chunks_with_empty_S": 0,
+  "config": {
+    "chunking": "heading",
+    "embedder": "bge-m3",
+    "id": "base",
+    "notes": "baseline: bge-m3, heading chunking, pure vector",
+    "retriever": "vector"
+  },
+  "config_id": "base",
+  "corpus": {
+    "commit": "051e4c4eb20346e043cdd47bc388fde75ff8af63",
+    "repo_url": "https://github.com/espressif/esp-idf.git",
+    "tag": "v6.1.1"
+  },
+  "git": "e50b02b57b966181dac42cb22cfebf9ae719a12c-dirty",
+  "golden": {
+    "dir": "data\\tmp_smoke",
+    "file": "data\\tmp_smoke\\dev.yaml",
+    "n_questions": 6,
+    "sha256": "bc3f567319e1fecaa7d5b182b6c1dfa562422e1cfd0fd330d38cf131c4fd080d",
+    "sha256_other": "fc4b465eb3ae1007ac74b20047edc6a94e5fd202f9bb1ab719a2acf589ed501a"
+  },
+  "index": {
+    "chunking": "heading",
+    "chunks_meta": {
+      "chunking": {
+        "dedup": true,
+        "heading_prefix": true,
+        "max_tokens": 400,
+        "overlap_tokens": 0,
+        "strategy": "heading"
+      },
+      "chunking_config_sha256": "44b112b866ff944f0a0e66e8ade8e8c03dc310f35a596db6efaad4476bf26d1f",
+      "corpus": {
+        "commit": "051e4c4eb20346e043cdd47bc388fde75ff8af63",
+        "repo_url": "https://github.com/espressif/esp-idf.git",
+        "tag": "v6.1.1"
+      },
+      "parser_version": "2d.1",
+      "stats": {
+        "chars": 2532944,
+        "chars_after_dedup": 2532944,
+        "chars_before_dedup": 2589176,
+        "chunks": 2902,
+        "chunks_after_dedup": 2902,
+        "chunks_before_dedup": 2976,
+        "duplicates_merged": 74,
+        "empty_sections": 480,
+        "files": 197,
+        "sections_split": 307,
+        "tokens": {
+          "max": 400,
+          "min": 3,
+          "p50": 155,
+          "p95": 381
+        }
+      },
+      "strategy": "heading"
+    },
+    "chunks_root": "data\\chunks",
+    "index_root": "data\\index",
+    "retriever": "vector"
+  },
+  "modes": [
+    "any",
+    "dominant"
+  ],
+  "ollama": {
+    "host": "http://localhost:11434",
+    "model_digest": "7907646426070047a77226ac3e684fbbe8410524f7b4a74d02837e43f2146bab",
+    "used": true,
+    "version": "0.40.14"
+  },
+  "parser_version": "2d.1",
+  "retrieval_depth": 20,
+  "run_dir": "20261216T235654Z_base_dev",
+  "seed": 42,
+  "split": "dev",
+  "timings": {
+    "eval_seconds": 1.536215899999661,
+    "section_index_seconds": 1.9981657000007544,
+    "utc": "20261216T235654Z"
+  }
+}

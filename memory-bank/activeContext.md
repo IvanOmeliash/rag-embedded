@@ -1,6 +1,6 @@
 # Active context
 
-Current stage: 3. Source: data/chunks/heading (2902 chunks). CI confirmed green; Stage 2 committed.
+Current stage: 5 (built in parallel while I write the golden set; eval/golden/*.yaml are still nearly empty, so real runs use a synthetic plumbing set only). Indexes: heading and fixed/heading_overlap for both embedders (if the background build has finished).
 
 2b verified: fidelity dumps OK, 0 warnings after heading-eligibility fix, 43 include-derived sections in 7 files, 39.1% duplicated chars (decision 13 expand-every-variant), 54 complex substitutions pending policy decision (now decision 15). Parser policies and numbers in docs/stage2-parser.md.
 

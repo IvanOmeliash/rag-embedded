@@ -8,12 +8,17 @@ Stages (all unchecked):
 - [x] 2b RST parser producing sections with exact char ranges (197 files, 2819 sections, 9546 blocks, 0 warnings, 0 invariant violations; docs/stage2-parser.md)
 - [x] 2c chunking (heading/heading_overlap/fixed) + `docsqa ingest` (heading 2911 chunks, fixed 2079, byte-identical reruns; docs/stage2-chunking.md)
 - [x] 2d chunk quality cleanup (dedup share 0.77% <= 5% -> decision 18 segments skipped; option leaks fixed, PARSER_VERSION 2d.1; tiny chunks reported: 327 < 50 tokens of 2902)
-- [ ] 3 Chroma + BM25 index and retrievers (vector, BM25, RRF)
-  - [ ] 3a Ollama client + embed cache + tokenizer calibration
-  - [ ] 3b Chroma + BM25 index
-  - [ ] 3c retrievers (vector, BM25, RRF hybrid) + `docsqa search`
-- [ ] 4 golden set schema, validator, labelling helper
+- [x] 3 Chroma + BM25 index and retrievers (vector, BM25, RRF)
+  - [x] 3a Ollama client + embed cache + tokenizer calibration (bge-m3 658.2 ms/chunk, nomic 292.5 ms/chunk; regex/real ratio median 1.36/1.23; docs/stage3-retrieval.md)
+  - [x] 3b Chroma + BM25 index (bge-m3: 2902 vectors dim 1024 in 2017.5s; nomic-embed-text: 2902 vectors dim 768 in 927.0s; data/index/{bge-m3,nomic-embed-text}__heading)
+  - [x] 3c retrievers (vector, BM25, RRF hybrid) + `docsqa search` (docs/stage3-retrieval.md)
+- [x] 4 golden set tooling (schema, validator, sample/find/show, stats) — src/docsqa/golden/, `docsqa golden ...`, 20 tests, docs/golden-guide.md; corpus parse 197 files/2819 sections ~9.7s cold / ~1.8s warm
+- [ ] 4b golden set content (dev, then test) written by me
 - [ ] 5 retrieval metrics, paired bootstrap, runner, report
+  - [ ] 5a retrieval metrics + section collapsing
+  - [ ] 5b paired bootstrap
+  - [ ] 5c eval runner + run artifacts + test-split guard
+  - [ ] 5d report/compare
 - [ ] 6 experiments by axis and failure analysis
 - [ ] 7 generation (prompt, JSON, citations, abstention) and answer metrics
 - [ ] 8 eval.yml, baselines, Docker, release, README

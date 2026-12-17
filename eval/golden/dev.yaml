@@ -1,0 +1,111 @@
+# Golden set, dev split (decision 23). A YAML list of questions; the split is
+# determined by this file, not a field. See docs/golden-guide.md for the rules.
+#
+# Fields per question:
+#   id:              "g001"... unique across BOTH files, never reused (^g\d{3,}$)
+#   question:        the question text, in your own words (never a copied heading)
+#   lang:            "uk" | "en"
+#   type:            "factual" (exactly 1 gold source) | "multi" (>= 2 gold sources
+#                    from >= 2 distinct headings) | "unanswerable" (empty
+#                    gold_sources, >= 1 absence_term)
+#   gold_sources:    list of section_id strings exactly as the parser produces them
+#                    (decision 14), e.g. "docs/en/api-reference/peripherals/uart.rst > UART > Set Communication Pins"
+#   must_include:    list of synonym groups (a group matches if ANY variant appears
+#                    in the gold text); language-independent items only (identifiers,
+#                    function names, config keys, numbers, English terms)
+#   reference_answer: 1-3 sentences, in the question's language, technical terms in English
+#   absence_terms:   unanswerable only: terms that must NOT occur anywhere in the corpus
+#   notes:           optional
+#
+# Char ranges are NEVER stored here; they are resolved from the parsed corpus on
+# demand (`docsqa golden show <section_id>`).
+- id: g001
+  question: "My application runs out of internal RAM. Can the chip use extra memory, and how does that memory appear to the software?"
+  lang: en
+  type: factual
+  gold_sources:
+    - "docs/en/api-guides/external-ram.rst > Support for External RAM > Introduction"
+  must_include:
+    - ["PSRAM"]
+    - ["memory map"]
+  reference_answer: "The chip can use external PSRAM, which is incorporated into the memory map and, with certain restrictions, is usable like internal data RAM."
+  absence_terms: []
+
+- id: g002
+  question: "Чому IDF Monitor підсвічує кольором лише перший рядок багаторядкового лог-повідомлення і як це обійти?"
+  lang: uk
+  type: factual
+  gold_sources:
+    - "docs/en/api-guides/tools/idf-monitor.rst > IDF Monitor > Known Issues with IDF Monitor"
+  must_include:
+    - ["CONFIG_LOG_COLORS"]
+    - ["menuconfig"]
+  reference_answer: "Autocoloring не визначає рівень логу, якщо повідомлення містить переноси рядків, тому фарбується лише перший рядок. Обхід: увімкнути CONFIG_LOG_COLORS у menuconfig."
+  absence_terms: []
+
+- id: g003
+  question: "What do I need on the network side to let an ESP32 join an enterprise Wi-Fi network, and in which mode is this supported?"
+  lang: en
+  type: factual
+  gold_sources:
+    - "docs/en/api-guides/wifi-security.rst > Wi-Fi Security > Wi-Fi Enterprise > Introduction"
+  must_include:
+    - ["RADIUS"]
+    - ["station mode"]
+  reference_answer: "A RADIUS server is needed to authenticate users (the standard is IEEE 802.1X), and the chip supports Wi-Fi Enterprise only in station mode."
+  absence_terms: []
+
+- id: g004
+  question: "Яка найбільша частота лінії SCL дозволена, коли I2C-контролер працює як master?"
+  lang: uk
+  type: factual
+  gold_sources:
+    - "docs/en/api-reference/peripherals/i2c.rst > Inter-Integrated Circuit (I2C) > Introduction"
+  must_include:
+    - ["400 kHz"]
+    - ["SCL"]
+  reference_answer: "У режимі master частота SCL не повинна перевищувати 400 kHz (Fast-mode); на неї також впливають pull-up резистори та ємність проводів."
+  absence_terms: []
+
+- id: g005
+  question: "Can several parts of my program share one LDO channel at the same time, and when does the channel get switched off?"
+  lang: en
+  type: factual
+  gold_sources:
+    - "docs/en/api-reference/peripherals/ldo_regulator.rst > Low Dropout Voltage Regulator (LDO) > Functional Overview > LDO Channel Acquisition"
+  must_include:
+    - ["reference counter"]
+    - ["esp_ldo_release_channel"]
+  reference_answer: "A fixed-voltage channel can be shared by several users; the driver keeps a reference counter and closes the channel when the last user releases it. An adjustable-voltage channel allows only one user at a time."
+  absence_terms: []
+
+- id: g006
+  question: "Which function assigns the TX and RX GPIO pins of a UART, and how does it show up when the UART is used together with the UHCI controller for DMA?"
+  lang: en
+  type: multi
+  gold_sources:
+    - "docs/en/api-reference/peripherals/uart.rst > Universal Asynchronous Receiver/Transmitter (UART) > Functional Overview > Set Communication Pins"
+    - "docs/en/api-reference/peripherals/uhci.rst > UART DMA (UHCI) > Quick Start > Creating and Enabling the UHCI controller"
+  must_include:
+    - ["uart_set_pin"]
+    - ["uhci_controller_config_t"]
+  reference_answer: "uart_set_pin() routes the UART signals to the chosen GPIOs. In the UHCI quick-start example the UART is first configured with uart_param_config() and uart_set_pin(), and only then the UHCI controller configuration is filled in and uhci_new_controller() is called."
+  absence_terms: []
+
+- id: g007
+  question: "What is the full C prototype of uart_set_pin(), with parameter names and types?"
+  lang: en
+  type: unanswerable
+  gold_sources: []
+  must_include: []
+  reference_answer: "Not in the corpus: API signatures live in build-generated .inc files that are not part of the documentation sources."
+  absence_terms: ["esp_err_t uart_set_pin"]
+
+- id: g008
+  question: "How can I run MicroPython scripts directly from the ESP-IDF build system?"
+  lang: en
+  type: unanswerable
+  gold_sources: []
+  must_include: []
+  reference_answer: "Not in the corpus: the documentation does not describe MicroPython integration."
+  absence_terms: ["MicroPython"]

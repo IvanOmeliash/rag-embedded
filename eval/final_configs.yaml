@@ -1,0 +1,5 @@
+# Config ids allowed to run on the test split with `docsqa eval --split test --final`
+# (decision 25). Every such run is appended to runs/test_runs.log.
+# Pre-name 2-3 final configurations here before any test run; one is declared
+# primary in advance (decision 6).
+[]

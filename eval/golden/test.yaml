@@ -1,0 +1,25 @@
+# Golden set, test split (decision 23). A YAML list of questions; the split is
+# determined by this file, not a field. See docs/golden-guide.md for the rules.
+#
+# Fields per question:
+#   id:              "g001"... unique across BOTH files, never reused (^g\d{3,}$)
+#   question:        the question text, in your own words (never a copied heading)
+#   lang:            "uk" | "en"
+#   type:            "factual" (exactly 1 gold source) | "multi" (>= 2 gold sources
+#                    from >= 2 distinct headings) | "unanswerable" (empty
+#                    gold_sources, >= 1 absence_term)
+#   gold_sources:    list of section_id strings exactly as the parser produces them
+#                    (decision 14), e.g. "docs/en/api-reference/peripherals/uart.rst > UART > Set Communication Pins"
+#   must_include:    list of synonym groups (a group matches if ANY variant appears
+#                    in the gold text); language-independent items only (identifiers,
+#                    function names, config keys, numbers, English terms)
+#   reference_answer: 1-3 sentences, in the question's language, technical terms in English
+#   absence_terms:   unanswerable only: terms that must NOT occur anywhere in the corpus
+#   notes:           optional
+#
+# Char ranges are NEVER stored here; they are resolved from the parsed corpus on
+# demand (`docsqa golden show <section_id>`).
+#
+# Test-set discipline (decision 25): the eval runner refuses `--split test` unless
+# `--final` is given and the config id is listed in eval/final_configs.yaml.
+[]

@@ -1,0 +1,40 @@
+# Named experiment configurations (decision 30). The id is the unit used in runs,
+# reports and eval/final_configs.yaml. Extra keys are rejected by the loader.
+# embedder is required unless retriever is bm25 (bm25 never touches Ollama).
+configs:
+  base: # baseline (decision 6)
+    id: base
+    embedder: bge-m3
+    chunking: heading
+    retriever: vector
+    notes: "baseline: bge-m3, heading chunking, pure vector"
+  bm25:
+    id: bm25
+    embedder: null # bm25 never uses an embedder
+    chunking: heading
+    retriever: bm25
+    notes: "BM25 over heading chunks (decision 20), no Ollama involved"
+  hybrid:
+    id: hybrid
+    embedder: bge-m3
+    chunking: heading
+    retriever: hybrid
+    notes: "RRF hybrid k=60 over vector+bm25, candidate depth 50 (decision 21)"
+  nomic-vector:
+    id: nomic-vector
+    embedder: nomic-embed-text
+    chunking: heading
+    retriever: vector
+    notes: "embedder axis: nomic-embed-text with search_document/search_query prefixes (decision 18)"
+  fixed-vector:
+    id: fixed-vector
+    embedder: bge-m3
+    chunking: fixed
+    retriever: vector
+    notes: "chunking axis: fixed 256-token windows (multi-section chunks; compare any vs dominant)"
+  overlap-vector:
+    id: overlap-vector
+    embedder: bge-m3
+    chunking: heading_overlap
+    retriever: vector
+    notes: "chunking axis: heading + 50-token overlap"

@@ -12,11 +12,9 @@ from docsqa.config import STRATEGIES
 from docsqa.corpus.fetch import run_fetch
 
 # Planned stage for each subcommand (memory-bank/progress.md).
-# Real so far: fetch, ingest, index, search.
+# Real so far: fetch, ingest, index, search, golden, eval, report.
 STAGES = {
     "ask": 7,
-    "eval": 5,
-    "report": 5,
     "baseline": 8,
 }
 
@@ -66,6 +64,33 @@ def build_parser() -> argparse.ArgumentParser:
     search.add_argument("--chunks-root", default="data/chunks", help="chunk data root")
     search.add_argument("--index-root", default="data/index", help="index root")
     search.add_argument("--cache", default="data/embed_cache.sqlite", help="embed cache path")
+    from docsqa.golden.cli import add_golden_parser
+
+    add_golden_parser(sub)
+    ev = sub.add_parser("eval", help="run a config over a golden split (Stage 5)")
+    ev.add_argument("--config", required=True, help="config id from eval/configs.yaml")
+    ev.add_argument("--split", choices=["dev", "test"], required=True)
+    ev.add_argument("--golden-dir", default="eval/golden", help="dir with dev.yaml/test.yaml")
+    ev.add_argument("--modes", default="any,dominant", help="comma-separated S(chunk) modes")
+    ev.add_argument("--final", action="store_true", help="required for --split test (decision 25)")
+    ev.add_argument("--out", default="runs", help="run output root")
+    ev.add_argument("--configs", default="eval/configs.yaml", help="configs file (decision 30)")
+    ev.add_argument(
+        "--final-configs",
+        default="eval/final_configs.yaml",
+        help="final config ids allowed on test (decision 25)",
+    )
+    ev.add_argument("--default-config", default="config/default.yaml")
+    ev.add_argument("--corpus-config", default="config/corpus.yaml")
+    ev.add_argument("--chunks-root", default="data/chunks")
+    ev.add_argument("--index-root", default="data/index")
+    ev.add_argument("--cache", default="data/embed_cache.sqlite")
+    rep = sub.add_parser("report", help="compare eval run directories (Stage 5)")
+    rep.add_argument("run_dirs", nargs="+", help="runs/<...> directories")
+    rep.add_argument("--baseline", default=None, help="baseline run dir for paired bootstrap")
+    rep.add_argument("--metric", default="recall@5", help="e.g. recall@5, mrr@10, precision@5")
+    rep.add_argument("--mode", default="any", choices=["any", "dominant"])
+    rep.add_argument("--markdown", action="store_true", help="print a paste-ready markdown table")
     for name, stage in STAGES.items():
         sub.add_parser(name, help=f"{name} (planned for Stage {stage})")
     return parser
@@ -107,6 +132,18 @@ def main(argv: list[str] | None = None) -> int:
         from docsqa.retrieval.cli import run_search
 
         return run_search(args)
+    if args.command == "golden":
+        from docsqa.golden.cli import run_golden
+
+        return run_golden(args)
+    if args.command == "eval":
+        from docsqa.eval.runner import run_eval
+
+        return run_eval(args)
+    if args.command == "report":
+        from docsqa.eval.report import run_report
+
+        return run_report(args)
     print(f"not implemented yet (planned for Stage {STAGES[args.command]})")
     return 2
 
