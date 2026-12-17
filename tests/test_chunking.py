@@ -253,7 +253,9 @@ def test_ingest_byte_identical_rerun(tmp_path, capsys):
     assert rc1 == 0
     first = (proj / "data" / "chunks" / "heading" / "chunks.jsonl").read_bytes()
     meta1 = json.loads((proj / "data" / "chunks" / "heading" / "meta.json").read_text())
-    assert meta1["parser_version"] == "2d.1"
+    from docsqa.corpus.rst import PARSER_VERSION
+
+    assert meta1["parser_version"] == PARSER_VERSION
     assert meta1["corpus"]["commit"] == "abc123"
     rc2 = run_ingest(
         corpus_config_path=proj / "config" / "corpus.yaml",
@@ -286,3 +288,77 @@ def test_ingest_missing_manifest_clean_error(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "docsqa fetch" in err
     assert "Traceback" not in err
+
+
+def test_overlap_chunks_get_unique_ids(tmp_path):
+    """Regression (Stage 5): heading_overlap mutates chunk bodies after id creation; ids
+    must still be unique. A big section splits into several chunks, overlap applied."""
+    from docsqa.corpus.chunking import ensure_unique_chunk_ids
+
+    paras = "\n\n".join(
+        f"Paragraph number {i} with some words to make it long enough." for i in range(40)
+    )
+    doc = make_doc(tmp_path, "big.rst", f"Big\n===\n\n{paras}\n")
+    chunks, stats = chunk_corpus([doc], cfg("heading_overlap", max_tokens=60, overlap_tokens=20))
+    assert len(chunks) > 1
+    ids = [c.chunk_id for c in chunks]
+    assert len(set(ids)) == len(ids)  # no collisions
+    ensure_unique_chunk_ids(chunks)  # does not raise
+    # and the ids match the final (post-overlap) bodies
+    from docsqa.corpus.chunking import chunk_id_for
+
+    for c in chunks:
+        assert c.chunk_id == chunk_id_for(
+            c.body, c.strategy, c.file, c.char_start, c.index_in_section
+        )
+
+
+def test_ensure_unique_chunk_ids_raises_on_duplicate():
+    from docsqa.corpus.chunking import ensure_unique_chunk_ids
+
+    doc = make_doc(Path("/tmp"), "x.rst", SMALL)  # only need two chunk-like objects
+    c1 = next(iter(chunk_corpus([doc], cfg("heading"))[0]))
+    next(iter(chunk_corpus([doc], cfg("heading"))[0]))
+
+    class Fake:
+        chunk_id = c1.chunk_id
+
+    import pytest
+
+    with pytest.raises(ValueError, match="duplicate chunk_id"):
+        ensure_unique_chunk_ids([c1, Fake()])
+
+
+def test_run_index_fails_loudly_on_duplicate_ids(tmp_path, capsys):
+    from docsqa.index.build import run_index
+    from docsqa.index.embedder import FakeEmbedder
+
+    strat_dir = tmp_path / "chunks" / "heading"
+    strat_dir.mkdir(parents=True)
+    row = {
+        "chunk_id": "c_dup",
+        "file": "f.rst",
+        "heading_path": ["H"],
+        "body": "b",
+        "text": "H\n\nb",
+    }
+    (strat_dir / "chunks.jsonl").write_text(
+        json.dumps(row) + "\n" + json.dumps(row) + "\n", encoding="utf-8"
+    )
+    (strat_dir / "meta.json").write_text(json.dumps({"parser_version": "2e.1"}), encoding="utf-8")
+    (tmp_path / "MANIFEST.json").write_text(
+        json.dumps({"repo_url": "x", "tag": "t", "commit": "c"})
+    )
+    rc = run_index(
+        "bge-m3",
+        "heading",
+        default_config_path=Path("config/default.yaml"),
+        chunks_root=tmp_path / "chunks",
+        out_root=tmp_path / "index",
+        cache_path=tmp_path / "c.sqlite",
+        manifest_path=tmp_path / "MANIFEST.json",
+        embedder=FakeEmbedder(dim=8),
+    )
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "duplicate chunk_id" in err and "Traceback" not in err

@@ -13,18 +13,33 @@ from collections.abc import Iterable
 # decision 12
 TARGET_NAME_PLACEHOLDER = "ESP32-series chip"
 
-SIMPLE_SUB_RE = re.compile(r"\{(IDF_TARGET[A-Z_]*|IDF_PATH)\}")
-COMPLEX_SUB_RE = re.compile(r"\{IDF_TARGET[A-Z_]*:[^}]*\}")
+# NOTE: key charset is \w (letters, digits, underscore) — [A-Z_]* missed digit-bearing keys
+# like {IDF_TARGET_SOC_HP_I2C_NUM} and lowercase ones like {IDF_TARGET_JTAG_PIN_Dneg}.
+SIMPLE_SUB_RE = re.compile(r"\{(IDF_TARGET\w*|IDF_PATH)\}")
+COMPLEX_SUB_RE = re.compile(r"\{IDF_TARGET\w*:[^}]*\}")
 CHIP_ROLE_NAME_RE = re.compile(r"^esp32[a-z0-9]*$")
 
 _LINK_RE = re.compile(r"`([^`<]*?)\s*<[^`]*>`_")  # `text <url>`_
-_ROLE_TARGET_RE = re.compile(r":[\w-]+:\s*`([^`<]*?)\s*<[^`]*>`")  # :role:`text <target>`
-_ROLE_RE = re.compile(r":([\w-]+):\s*`([^`]*)`")  # :role:`text` (space after colon allowed)
+_REF_LINK_RE = re.compile(r"`([^`<]+)`_")  # `named reference`_ (no target): keep the text
+# roles may carry a domain prefix: :cpp:func:`x` — the optional (?:[\w-]+:) consumes it
+_ROLE_TARGET_RE = re.compile(r":(?:[\w-]+:)?([\w-]+):\s*`([^`<]*?)\s*<[^`]*>`_?")
+_ROLE_RE = re.compile(r":(?:[\w-]+:)?([\w-]+):\s*`([^`]*)`")  # :role:`text`, optional domain
 _LITERAL_RE = re.compile(r"``([^`]*)``")  # ``literal``
 _BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
 _EM_RE = re.compile(r"(?<![\w*])\*([^*\n]+)\*(?![\w*])")
 _SUBREF_RE = re.compile(r"\|([^|]+)\|")
+_NAMED_REF_RE = re.compile(r"(?<![\w])([A-Za-z][\w.-]*|\[[^\]\n]{1,40}\])_(?!\w)")  # word_ / [X]_
+# malformed role without backticks (seen in corpus: :cpp:member:twai_...::range_low) —
+# restricted to known role names so CMake "TARGET_EXISTS:tgt"-style text is untouched
+_ROLE_NOBACKTICK_RE = re.compile(
+    r":(?:[\w-]+:)?(?:func|member|type|macro|class|enum|struct|enumerator|ref|any|data|attr|exc|obj):"
+    r"(?=[A-Za-z_~!])"
+)
 _CHIP_BARE_RE = re.compile(r"(?<![\w:]):(esp32[a-z0-9]*):(?![`:\w])")
+
+# sentinel around the IDF_TARGET_NAME placeholder so "ESP32-series chip chip" (from source
+# "{IDF_TARGET_NAME} chip") can be collapsed only where the substitution actually happened
+_NAME_SENTINEL = "\x00"
 
 
 def discover_chip_roles(texts: Iterable[str]) -> set[str]:
@@ -141,21 +156,42 @@ def apply_substitutions(text: str, mapping: dict[str, str]) -> tuple[str, dict[s
         key = m.group(1)
         counts[key] = counts.get(key, 0) + 1
         if key == "IDF_TARGET_NAME":
-            return TARGET_NAME_PLACEHOLDER
+            return _NAME_SENTINEL + TARGET_NAME_PLACEHOLDER + _NAME_SENTINEL
         return mapping.get(key, m.group(0))
 
     out = COMPLEX_SUB_RE.sub(repl_complex, text)
     out = SIMPLE_SUB_RE.sub(repl, out)
+    # collapse the duplicated word from "{IDF_TARGET_NAME} chip" -> "ESP32-series chip chip"
+    # exactly at substitution time (sentinel guarantees only substituted occurrences match)
+    out = re.sub(
+        rf"{_NAME_SENTINEL}{re.escape(TARGET_NAME_PLACEHOLDER)}{_NAME_SENTINEL}(\s+)chips\b",
+        rf"{_NAME_SENTINEL}{TARGET_NAME_PLACEHOLDER}s{_NAME_SENTINEL}",  # "chip chips" -> "chips"
+        out,
+    )
+    out = re.sub(
+        rf"{_NAME_SENTINEL}{re.escape(TARGET_NAME_PLACEHOLDER)}{_NAME_SENTINEL}(\s+)chip\b",
+        rf"{_NAME_SENTINEL}{TARGET_NAME_PLACEHOLDER}{_NAME_SENTINEL}",
+        out,
+    )
+    out = out.replace(_NAME_SENTINEL, "")
     return out, counts, complex_left, complex_rendered
 
 
 def strip_inline(text: str, chip_roles: frozenset[str] | set[str] = frozenset()) -> str:
     """Strip RST inline markup to plain text (see module docstring)."""
-    t = _LINK_RE.sub(lambda m: m.group(1), text)
-    t = _ROLE_TARGET_RE.sub(lambda m: m.group(1), t)
+    # explicit-title roles must run BEFORE plain links: _LINK_RE would otherwise eat the
+    # backticked "text <target>" part of :role:`text <target>`_ and leave the role prefix
+    t = _ROLE_TARGET_RE.sub(lambda m: m.group(2), text)  # keep the visible title text
+    t = _LINK_RE.sub(lambda m: m.group(1), t)
+    t = _REF_LINK_RE.sub(lambda m: m.group(1), t)  # `name`_ -> name
 
     def role(m: re.Match) -> str:
         name, body = m.group(1), m.group(2)
+        if body[:1] == "~":
+            # docutils semantics: ~ shows only the last component of the target
+            body = re.split(r"::|\.", body[1:])[-1]
+        elif body[:1] == "!":
+            body = body[1:]  # ! hides the domain prefix but keeps the full target
         if name in chip_roles:
             return f"[only: {name}] {body}"
         if name == "link_to_translation":  # language-switch link: drop its body
@@ -167,6 +203,8 @@ def strip_inline(text: str, chip_roles: frozenset[str] | set[str] = frozenset())
     t = _BOLD_RE.sub(lambda m: m.group(1), t)
     t = _EM_RE.sub(lambda m: m.group(1), t)
     t = _SUBREF_RE.sub(lambda m: m.group(1), t)
+    t = _NAMED_REF_RE.sub(lambda m: m.group(1), t)  # word_ / [X]_ -> keep visible text
+    t = _ROLE_NOBACKTICK_RE.sub("", t)  # malformed :domain:role:target (no backticks)
 
     def bare_chip(m: re.Match) -> str:
         name = m.group(1)

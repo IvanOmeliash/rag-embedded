@@ -14,11 +14,11 @@ Stages (all unchecked):
   - [x] 3c retrievers (vector, BM25, RRF hybrid) + `docsqa search` (docs/stage3-retrieval.md)
 - [x] 4 golden set tooling (schema, validator, sample/find/show, stats) — src/docsqa/golden/, `docsqa golden ...`, 20 tests, docs/golden-guide.md; corpus parse 197 files/2819 sections ~9.7s cold / ~1.8s warm
 - [ ] 4b golden set content (dev, then test) written by me
-- [ ] 5 retrieval metrics, paired bootstrap, runner, report
-  - [ ] 5a retrieval metrics + section collapsing
-  - [ ] 5b paired bootstrap
-  - [ ] 5c eval runner + run artifacts + test-split guard
-  - [ ] 5d report/compare
+- [x] 5 retrieval metrics, paired bootstrap, runner, report — src/docsqa/eval/, 19 tests, section index 2819 sections in 1.8 s, 2 µs/chunk, `fixed` multi-section share (any mode) 64.2%, docs/stage5-eval.md
+  - [x] 5a retrieval metrics + section collapsing
+  - [x] 5b paired bootstrap
+  - [x] 5c eval runner + run artifacts + test-split guard
+  - [x] 5d report/compare
 - [ ] 6 experiments by axis and failure analysis
 - [ ] 7 generation (prompt, JSON, citations, abstention) and answer metrics
 - [ ] 8 eval.yml, baselines, Docker, release, README

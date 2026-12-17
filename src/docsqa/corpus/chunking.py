@@ -31,9 +31,27 @@ def whitespace_normalize(text: str) -> str:
     return " ".join(text.split())
 
 
-def chunk_id_for(body: str, strategy: str) -> str:
-    key = f"{whitespace_normalize(body)}|{strategy}"
+def chunk_id_for(
+    body: str, strategy: str, file: str, char_start: int, index_in_section: int
+) -> str:
+    """Chunk id = hash of (normalized body, strategy, file, char_start, index_in_section).
+
+    The location disambiguator is required: without it, two chunks that start from the
+    same body (e.g. heading_overlap windows mutated after creation) collide (Stage 5
+    bug: c_f6b8921c8936 twice in heading_overlap). Stable between runs for unchanged input.
+    """
+    key = f"{whitespace_normalize(body)}|{strategy}|{file}|{char_start}|{index_in_section}"
     return "c_" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+
+
+def ensure_unique_chunk_ids(chunks: list) -> None:
+    """Raise ValueError listing any repeated chunk_id (ingest must fail loudly on these)."""
+    seen: dict[str, int] = {}
+    for c in chunks:
+        seen[c.chunk_id] = seen.get(c.chunk_id, 0) + 1
+    dups = sorted(k for k, v in seen.items() if v > 1)
+    if dups:
+        raise ValueError(f"duplicate chunk_id(s): {dups}")
 
 
 def dedup_key(body: str) -> str:
@@ -96,7 +114,7 @@ def _make_chunk(
         "char_end": max(b.char_end for b in blocks),
     }
     return Chunk(
-        chunk_id=chunk_id_for(body, strategy),
+        chunk_id=chunk_id_for(body, strategy, file, loc["char_start"], index_in_section),
         strategy=strategy,
         file=file,
         section_ids=[section.section_id],
@@ -253,6 +271,14 @@ def _apply_overlap(chunks: list[Chunk], cfg: ResolvedChunking, prefix: str) -> N
             chunks[i].char_end = max(chunks[i].char_end, chunks[i - 1].char_end)
             chunks[i].locations[0]["char_start"] = chunks[i].char_start
             chunks[i].locations[0]["char_end"] = chunks[i].char_end
+            # overlap mutated the body AFTER the id was computed at creation -> recompute
+            chunks[i].chunk_id = chunk_id_for(
+                chunks[i].body,
+                chunks[i].strategy,
+                chunks[i].file,
+                chunks[i].char_start,
+                chunks[i].index_in_section,
+            )
 
 
 def _chunk_fixed(doc: ParsedDoc, cfg: ResolvedChunking, stats: dict) -> list[Chunk]:
@@ -292,7 +318,13 @@ def _chunk_fixed(doc: ParsedDoc, cfg: ResolvedChunking, stats: dict) -> list[Chu
             stats["sections_split"] += 1 if len(section_ids) > 1 else 0
             chunks.append(
                 Chunk(
-                    chunk_id=chunk_id_for(text, cfg.strategy),
+                    chunk_id=chunk_id_for(
+                        text,
+                        cfg.strategy,
+                        doc.file,
+                        min(b.char_start for b in blocks),
+                        len(chunks),
+                    ),
                     strategy=cfg.strategy,
                     file=doc.file,
                     section_ids=section_ids,
@@ -372,6 +404,7 @@ def chunk_corpus(docs: list[ParsedDoc], cfg: ResolvedChunking) -> tuple[list[Chu
         stats["duplicates_merged"] = 0
         stats["chars_before_dedup"] = sum(len(c.body) for c in chunks)
         stats["chars_after_dedup"] = stats["chars_before_dedup"]
+    ensure_unique_chunk_ids(chunks)  # fail loudly on any repeated id (Stage 5 bug guard)
     stats["chunks"] = len(chunks)
     stats["chars"] = sum(len(c.body) for c in chunks)
     return chunks, stats

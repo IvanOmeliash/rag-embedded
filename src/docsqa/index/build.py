@@ -83,6 +83,16 @@ def run_index(
     except FileNotFoundError as exc:
         _err(str(exc))
         return 1
+    ids_seen = [c["chunk_id"] for c in chunks]
+    if len(set(ids_seen)) != len(ids_seen):
+        from collections import Counter
+
+        dups = sorted(k for k, v in Counter(ids_seen).items() if v > 1)
+        _err(
+            f"{chunks_root / strategy / 'chunks.jsonl'} contains duplicate chunk_id(s) {dups} "
+            f"({len(ids_seen)} rows, {len(set(ids_seen))} distinct) — re-run `docsqa ingest`"
+        )
+        return 1
     manifest_path = Path(manifest_path)
     if not manifest_path.is_file():
         _err(f"{manifest_path} missing — run `docsqa fetch` first")
@@ -144,6 +154,12 @@ def run_index(
     t1 = time.perf_counter()
     store.rebuild(col_name, ids, vectors, metadatas)
     chroma_seconds = time.perf_counter() - t1
+    if store.count(col_name) != len(chunks):
+        _err(
+            f"Chroma collection {col_name!r} has {store.count(col_name)} ids but "
+            f"chunks.jsonl has {len(chunks)} rows — refusing to write a mismatched index"
+        )
+        return 1
 
     t2 = time.perf_counter()
     bm25 = BM25Index.build(ids, texts, k1=cfg.bm25.k1, b=cfg.bm25.b)

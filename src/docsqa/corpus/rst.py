@@ -18,7 +18,7 @@ from pathlib import Path
 from docsqa.corpus.inline import clean_text, discover_chip_roles
 
 MAX_INCLUDE_DEPTH = 5  # decision 13
-PARSER_VERSION = "2d.1"  # written into every ingest output; bumped when parser output changes
+PARSER_VERSION = "2e.1"  # written into every ingest output; bumped when parser output changes
 
 ADMONITIONS = {
     "note",

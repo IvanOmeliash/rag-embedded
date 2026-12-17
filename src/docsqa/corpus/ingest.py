@@ -111,7 +111,11 @@ def run_ingest(
         except Exception as exc:
             _err(f"bad chunking config: {exc}")
             return 1
-        chunks, stats = chunk_corpus(docs, cfg)
+        try:
+            chunks, stats = chunk_corpus(docs, cfg)
+        except ValueError as exc:
+            _err(f"chunking failed: {exc}")
+            return 1
         tstats = _tokens_stats(chunks)
         strat_dir = out_root / cfg.strategy
         strat_dir.mkdir(parents=True, exist_ok=True)

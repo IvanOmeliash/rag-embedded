@@ -1,6 +1,6 @@
 # Active context
 
-Current stage: 5 (built in parallel while I write the golden set; eval/golden/*.yaml are still nearly empty, so real runs use a synthetic plumbing set only). Indexes: heading and fixed/heading_overlap for both embedders (if the background build has finished).
+Current stage: 5 done (metrics, bootstrap, runner, report; decisions 26-30). Plumbing verified on a synthetic set only. Indexes exist for heading, heading_overlap and fixed with both embedders, built on parser 2d.1; they must be rebuilt after the parser 2e.1 fixes. Open bug: duplicate chunk_id in heading_overlap. Next: I write the golden set (4b); then Stage 6 experiments on dev.
 
 2b verified: fidelity dumps OK, 0 warnings after heading-eligibility fix, 43 include-derived sections in 7 files, 39.1% duplicated chars (decision 13 expand-every-variant), 54 complex substitutions pending policy decision (now decision 15). Parser policies and numbers in docs/stage2-parser.md.
 

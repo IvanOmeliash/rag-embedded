@@ -103,6 +103,68 @@ directive line (e.g. `[901:938]` = `.. include:: eim-gui-activate-env.rst`).
   (151 of them inside verbatim code blocks, by design). Blocks: 9723, sections: 2819,
   invariants: 0 violations.
 
+## Stage 2e parser fixes (PARSER_VERSION 2d.1 -> 2e.1)
+
+Four real-output defects found via `docsqa golden sample` / `golden show`, fixed in
+`src/docsqa/corpus/inline.py` (+ `config/target_substitutions.yaml`, `chunking.py`):
+
+1. **Domain-role prefix leak.** `:cpp:func:`name`` rendered as `:cppname` because the
+   role regex matched only the inner `:func:` part. Corpus inventory of
+   `:domain:role:`...`` forms: 3115 total (func 1406, member 850, type 464, macro 232,
+   enumerator 118, ref 21, class 13, enum 6, struct 5). Role regexes now consume an
+   optional `:domain:` prefix; `~` shows only the last target component (docutils
+   semantics), `!` keeps the full target, explicit-title `` :role:`text <tgt>`_ `` keeps
+   the visible title (run before plain-link stripping so the backticked part is not
+   eaten first), and a restricted fallback strips malformed backtick-less
+   `:cpp:member:target` (2 occurrences, twai.rst). Post-fix corpus scan (non-code
+   blocks): 0 glued `:cppfoo` leaks, 0 `:cpp:...:` colon leftovers. Zero `~`/`!`/
+   explicit-title forms exist in this corpus tag; covered by unit tests.
+2. **Unmapped target key.** `SIMPLE_SUB_RE`/`COMPLEX_SUB_RE` used `[A-Z_]*`, which
+   excludes digits and lowercase — so `{IDF_TARGET_SOC_HP_I2C_NUM}` (i2c.rst:11) and 13
+   other keys (`IDF_TARGET_DAC_CH_1/2`, `I2S_NUM`, `I2S_STD_TDM`,
+   `I3C_INTERNAL_PULLUP_PIN`, `JTAG_PIN_Dneg/Dpos`, `SPI2_IOMUX_PIN_*`) never matched
+   and never appeared in the unmapped-key discovery either (same regex). Regexes now use
+   `\w*`; all 14 keys added to `config/target_substitutions.yaml` (85 keys total).
+   Remaining `{...}` fragments in non-code blocks are all non-IDF_TARGET CMake vars
+   (`{CONFIG_XTAL_FREQ}` 8, `{IDF_TOOLS_PATH}` 6, `{out}` 4, `{var_name}` 3, `{host}` 2,
+   `{func_name}` 2, `{rx}` 2, `{tx}` 2, `{COMPONENT_DIR}`, `{PROJECT_NAME}`,
+   `{COMPONENT_LIB}`, `{IDF_GITHUB_ASSETS}`, `{arctanh}`, `{x}` — 1 each) — out of scope.
+3. **"ESP32-series chip chip"** from source `{IDF_TARGET_NAME} chip`: 40 occurrences
+   in block texts (plus 1 "chip chips"). Fixed by collapsing exactly the placeholder +
+   "chip(s)" pattern at substitution time via a sentinel, so literal text is never
+   touched. Post-fix: 0 remaining.
+4. **Dangling reference markers** (`[1]_`, `team_`, `` `network_provisioning`_ ``):
+   219 in block texts (96 in non-code after earlier fixes). Named references `word_` /
+   `[X]_` and backticked `` `name`_ `` now keep the visible text and drop the trailing
+   underscore. Post-fix non-code scan: 1 remaining — `[IDF_TARGET_CFG_PREFIX]_` inside
+   a reference name (deep-sleep-stub.rst); left as-is: ambiguous form, visible text kept.
+
+Chunk-id collision fix (Stage 5 task C): `heading_overlap` mutated chunk bodies in
+`_apply_overlap` AFTER the id was computed from the pre-overlap body, so two chunks
+from the same base shared `c_f6b8921c8936` (both from i2s.rst; recomputing the id from
+either row's final body gives different hashes — the earlier "same text" explanation was
+wrong). `chunk_id_for` now hashes (normalized body, strategy, file, char_start,
+index_in_section) and is recomputed after overlap; `chunk_corpus` fails loudly on any
+duplicate id; `docsqa index` rejects duplicate-id chunks.jsonl and verifies the Chroma
+collection count equals the row count. Post-fix ingest: heading 2896, heading_overlap
+2897 (was 2903 rows/2902 ids), fixed 2052 — all unique, byte-identical reruns.
+
+**Section-id stability check (2d.1 -> 2e.1): 2 of 2819 section_ids changed**, both
+because a heading TITLE contained a defect-1 role: `... > Preconditions of Using
+:cppesp_wifi_80211_tx()` -> `... > Preconditions of Using esp_wifi_80211_tx()`
+(wifi-vendor-features.rst) and `... > About the :cppSPI_FLASH_MMAP_FLAG_BLOCKS_WRITE
+flag` -> `... About the SPI_FLASH_MMAP_FLAG_BLOCKS_WRITE flag` (spi_flash/index.rst).
+All other 2817 ids identical. No golden question references the two changed ids
+(eval/golden/*.yaml is empty).
+
+Re-ingest stats (2e.1): heading 2970 -> 2896 chunks (74 dedup merged), heading_overlap
+2970 -> 2897 (73), fixed 2052 -> 2052 (0); byte-identical rerun verified by sha256.
+Changed chunk texts vs 2d.1: heading 999/2896, heading_overlap 1018/2897, fixed
+1292/2052 — these are the new embeddings per embedder (cache is text-keyed): ~11.6/5.3 min
+(bge-m3/nomic) for heading, ~11.8/5.4 for heading_overlap, ~15.0/6.9 for fixed at the
+measured Stage 3 rates. Indexes are NOT rebuilt automatically; new collections are
+named `...__p2e.1`.
+
 ## Known limitations
 
 - "heading underline too short" warnings are false positives from code/log lines followed by
@@ -110,7 +172,6 @@ directive line (e.g. `[901:938]` = `.. include:: eim-gui-activate-env.rst`).
 - Sections whose heading comes from an include share the directive line's range
   (`from_include=True`); they can coincide with the including section's range. This is the
   designed consequence of decision 13 and matters for gold-source overlap (decision 4).
-- Substitution inside prose can read awkwardly ("ESP32-series chip chip features ...").
 - Admonition label prefixes the first block even when it is a list ("Note: - ...").
 - Figure captions are dropped with the figure; `.. list::` directive bodies render as lists.
 - Coverage counts block TEXT chars, so include-heavy files can exceed 1.0.
