@@ -17,3 +17,4 @@ Propose updates for activeContext.md, progress.md and experiments.md and apply t
 - Tests must pass in a clean clone with no Ollama server, no corpus/ and no data/ directory. Run the clean-clone check before reporting that tests pass.
 - If a requirement is ambiguous or contradicts memory-bank/decisions.md, ask me instead of guessing.
 - Every task ends with a report: files changed, commands run (with results), what is NOT done or uncertain.
+- One-off investigation or throwaway scripts never go into the repository tree: write them to a folder outside the repo (for example C:\Temp\docsqa-scratch) or to `scratch/` (gitignored). Only scripts under `scripts/` are meant to be kept, and they must pass ruff.

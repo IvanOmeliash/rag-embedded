@@ -20,7 +20,9 @@ Stages (all unchecked):
   - [x] 5c eval runner + run artifacts + test-split guard
   - [x] 5d report/compare
 - [x] 2e parser fixes (role-leak, key regex, chip-chip, dangling refs) + chunk_id collision fix; PARSER_VERSION 2e.1; 2 section ids changed (role leak in 2 titles); indexes still on 2d.1
-- [ ] 2f parser pass 2 (definitions vs usages, role forms, CMake variables, only-marker, literal-in-list)
+- [x] 2f parser pass 2: PARSER_VERSION 2e.2; 0 section ids changed; golden check 0 errors; 69 substitution definitions consumed, 91 usages resolved, 1081 usages of 74 build-time keys left as [KEY]
+- [ ] 3r rebuild heading indexes on parser 2e.2 (bge-m3, nomic-embed-text)
 - [ ] 6 experiments by axis and failure analysis
+- [ ] 6a first real dev run (base, bm25, hybrid, nomic-vector)
 - [ ] 7 generation (prompt, JSON, citations, abstention) and answer metrics
 - [ ] 8 eval.yml, baselines, Docker, release, README
