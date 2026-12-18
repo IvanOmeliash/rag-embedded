@@ -595,3 +595,106 @@ def test_report_single_and_compare(tmp_path, capsys):
     )
     assert rc == 1
     assert "not a run directory" in capsys.readouterr().err
+
+
+def _write_run(run_dir: Path, per_q: list[dict], config_id: str = "cfg") -> Path:
+    """Minimal run directory: factual rows have no allrecall keys, multi rows do."""
+    run_dir.mkdir(parents=True)
+    (run_dir / "meta.json").write_text(
+        json.dumps({"config_id": config_id, "split": "dev", "git": "x", "retrieval_depth": 20}),
+        encoding="utf-8",
+    )
+    metrics = {
+        "n_questions": len(per_q),
+        "seed": 0,
+        "B": 100,
+        "modes": {
+            "any": {
+                "n": len(per_q),
+                "n_multi": sum(1 for r in per_q if r["type"] == "multi"),
+                "metrics": {
+                    "recall@5": {"mean": 1.0, "ci_low": 1.0, "ci_high": 1.0, "n": len(per_q)},
+                    "allrecall@5": {
+                        "mean": 0.5,
+                        "ci_low": 0.0,
+                        "ci_high": 1.0,
+                        "n": sum(1 for r in per_q if r["type"] == "multi"),
+                    },
+                },
+                "slices": {},
+            }
+        },
+        "unanswerable": {"n": 0, "top1_score": None, "top3_mean_score": None},
+    }
+    (run_dir / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
+    (run_dir / "per_question.jsonl").write_text(
+        "".join(json.dumps(r, sort_keys=True) + "\n" for r in per_q), encoding="utf-8"
+    )
+    return run_dir
+
+
+def _pq(qid: str, qtype: str, allrecall: float | None) -> dict:
+    m = {"recall@5": 1.0}
+    if allrecall is not None:
+        m["allrecall@5"] = allrecall
+    return {
+        "id": qid,
+        "type": qtype,
+        "lang": "en",
+        "gold_sources": ["s"],
+        "modes": {"any": {"metrics": m}},
+    }
+
+
+def test_report_allrecall_mixed_factual_multi(tmp_path, capsys):
+    """Part A: allrecall@k aggregates over multi questions only, prints n, and the
+    paired bootstrap pairs by question id over those questions only."""
+    r1 = _write_run(
+        tmp_path / "r1",
+        [_pq("g001", "factual", None), _pq("g002", "multi", 1.0), _pq("g003", "multi", 0.0)],
+        "base",
+    )
+    r2 = _write_run(
+        tmp_path / "r2",
+        [_pq("g001", "factual", None), _pq("g002", "multi", 0.0), _pq("g003", "multi", 0.0)],
+        "other",
+    )
+    rc = run_report(
+        argparse.Namespace(
+            run_dirs=[str(r1)], baseline=None, metric="allrecall@5", mode="any", markdown=False
+        )
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "allrecall@5" in out and "n=2" in out  # only the 2 multi questions
+    rc = run_report(
+        argparse.Namespace(
+            run_dirs=[str(r1), str(r2)],
+            baseline=str(r1),
+            metric="allrecall@5",
+            mode="any",
+            markdown=False,
+        )
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "n=2 questions with this metric" in out  # paired over multi only
+    assert "mean_diff=+0.5000" in out and "n=2" in out
+
+
+def test_report_allrecall_no_multi_clean_error(tmp_path, capsys):
+    """Part A: metric that exists for no question -> clean error, no KeyError."""
+    r1 = _write_run(tmp_path / "r1", [_pq("g001", "factual", None)], "base")
+    r2 = _write_run(tmp_path / "r2", [_pq("g001", "factual", None)], "other")
+    rc = run_report(
+        argparse.Namespace(
+            run_dirs=[str(r1), str(r2)],
+            baseline=str(r1),
+            metric="allrecall@5",
+            mode="any",
+            markdown=False,
+        )
+    )
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "exists for no question" in err and "Traceback" not in err

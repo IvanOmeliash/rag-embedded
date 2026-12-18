@@ -295,6 +295,7 @@ def run_eval(args, embedder_factory=None) -> int:
             "index_root": str(Path(args.index_root)),
             "chunking": ec.chunking,
             "retriever": ec.retriever,
+            "chunks_sha256": _sha256_file(Path(args.chunks_root) / ec.chunking / "chunks.jsonl"),
             "chunks_meta": chunks_meta,
         },
         "parser_version": chunks_meta.get("parser_version"),

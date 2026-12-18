@@ -234,3 +234,44 @@ def test_search_cli_json_and_missing_index(tmp_path, capsys):
     assert rc == 1
     err = capsys.readouterr().err
     assert "error:" in err and "Traceback" not in err
+
+
+def test_stale_index_guard_all_kinds(tmp_path):
+    """Part B: load_retriever refuses an index whose id set differs from chunks.jsonl."""
+    from docsqa.corpus.chunking import chunk_id_for
+
+    chunks, emb, col = _build_tmp_index(tmp_path)
+    cfg = _cfg(tmp_path)
+
+    def load(kind):
+        return load_retriever(
+            kind,
+            "bge-m3",
+            "heading",
+            cfg,
+            chunks_root=tmp_path / "chunks",
+            index_root=tmp_path / "index",
+            cache_path=tmp_path / "c.sqlite",
+            embedder=emb,
+        )
+
+    # consistent index passes for every retriever kind
+    for kind in ("vector", "bm25", "hybrid"):
+        r, by_id, _meta = load(kind)
+        assert set(by_id) == {c["chunk_id"] for c in chunks}
+
+    # tamper: change one body and recompute its id (as a re-ingest would)
+    p = tmp_path / "chunks" / "heading" / "chunks.jsonl"
+    rows = [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines()]
+    rows[3]["body"] = "completely different body about wifi ble"
+    rows[3]["text"] = "H3\n\ncompletely different body about wifi ble"
+    rows[3]["chunk_id"] = chunk_id_for(rows[3]["body"], "heading", rows[3]["file"], 0, 0)
+    p.write_text("".join(json.dumps(c, sort_keys=True) + "\n" for c in rows), encoding="utf-8")
+
+    for kind in ("vector", "bm25", "hybrid"):
+        with pytest.raises(RetrievalSetupError) as ei:
+            load(kind)
+        msg = str(ei.value)
+        assert "stale index" in msg and kind in msg and "heading" in msg
+        assert "missing from index: 1" in msg and "extra in index: 1" in msg
+        assert "docsqa index --embedder bge-m3 --chunking heading" in msg

@@ -305,3 +305,105 @@
   reference_answer: "Якщо вимкнення дозволено через deep_slp_allow_pd, домен RTC_PERIPH вимикається в deep sleep, і чип може розбудити лише канал deep_slp_chan. Якщо не дозволено, розбудити чип можуть усі увімкнені touch-канали."
   absence_terms: []
   notes: "the source text of this paragraph is conditional ([only: not esp32])"
+
+- id: g025
+  question: "I have ten mesh lights, half blue and half red, and want to switch each colour together. What are the ways to do that from the Provisioner?"
+  lang: en
+  type: factual
+  gold_sources:
+    - "docs/en/api-guides/esp-ble-mesh/ble-mesh-faq.rst > FAQ > 1.17 How Does Provisioner Control Nodes by Grouping?"
+  must_include:
+    - ["group address"]
+    - ["virtual address"]
+  reference_answer: "There are two approaches: the group address approach and the virtual address approach. The blue lights subscribe to one address and the red lights to another, and the Provisioner sends messages to the matching address."
+  absence_terms: []
+  notes: ""
+  # evidence group 1: "group address approach and virtual address approach"
+  # evidence group 2: "subscribe to a virtual address, 5 red lights subscribe to another one"
+  # main fact: "By sending messages to different group addresses, Provisioner can realize group control."
+
+- id: g026
+  question: "Хочу додати власну команду до idf.py і поширювати її як окремий pip-пакет. Як зробити, щоб вона з'явилась у списку команд?"
+  lang: uk
+  type: factual
+  gold_sources:
+    - "docs/en/api-guides/tools/idf-py.rst > IDF Frontend - idf.py > Extending idf.py > Basic Usage Examples"
+  must_include:
+    - ["idf_extension"]
+    - ["action_extensions"]
+  reference_answer: "Реалізуйте розширення в модулі <package_name>_ext.py і експортуйте функцію action_extensions через entry-point групу idf_extension у pyproject.toml. Після встановлення пакета в те саме Python-середовище, що й idf.py, idf.py --help покаже нову команду."
+  absence_terms: []
+  notes: "partial overlap: parent section Extending idf.py mentions the idf_extension entry point (no action_extensions)"
+  # evidence group 1: "via the idf_extension entry-point group"
+  # evidence group 2: "expose the action_extensions function"
+  # main fact: "After successful installation, idf.py --help will show the new extension."
+
+- id: g027
+  question: "Чи можна в компоненті підставляти різні залежності залежно від опцій menuconfig? Чому так або чому ні?"
+  lang: uk
+  type: factual
+  gold_sources:
+    - "docs/en/api-guides/build-system.rst > Build System > Component Requirements > When Writing a Component"
+  must_include:
+    - ["REQUIRES"]
+    - ["CONFIG_xxx"]
+  reference_answer: "Ні: значення REQUIRES і PRIV_REQUIRES не повинні залежати від опцій конфігурації (макросів CONFIG_xxx), бо залежності розгортаються до завантаження конфігурації. Інші змінні компонента, наприклад шляхи include чи список джерел, від конфігурації залежати можуть."
+  absence_terms: []
+  notes: ""
+  # evidence group 1: "REQUIRES should be set to all components whose header files"
+  # evidence group 2: "configuration options (CONFIG_xxx macros)"
+  # main fact: "requirements are expanded before the configuration is loaded"
+
+- id: g028
+  question: "Besides 16-bit and 128-bit, what other UUID length can the type of a Bluetooth LE attribute have?"
+  lang: en
+  type: factual
+  gold_sources:
+    - "docs/en/api-guides/ble/get-started/ble-introduction.rst > Introduction > Layered Architecture of Bluetooth LE > GATT/ATT Layer - Data Representation and Exchange > ATT Layer"
+  must_include:
+    - ["32-bit"]
+  reference_answer: "A 32-bit UUID. The attribute type can be a 16-bit, 32-bit or 128-bit UUID; 16-bit ones are defined by the Bluetooth SIG, the other two lengths are for vendor-defined types."
+  absence_terms: []
+  notes: ""
+  # evidence group 1: "16-bit, 32-bit, and 128-bit UUIDs"
+
+- id: g029
+  question: "What do I get back if I try to allocate another MCPWM operator after the group has run out of free ones?"
+  lang: en
+  type: factual
+  gold_sources:
+    - "docs/en/api-reference/peripherals/mcpwm.rst > Motor Control Pulse Width Modulator (MCPWM) > Functional Overview > Resource Allocation and Initialization > MCPWM Operators"
+  must_include:
+    - ["ESP_ERR_NOT_FOUND"]
+    - ["mcpwm_new_operator"]
+  reference_answer: "mcpwm_new_operator returns the ESP_ERR_NOT_FOUND error when there are no more free operators in the MCPWM group."
+  absence_terms: []
+  notes: ""
+  # evidence group 1: "this function will return the ESP_ERR_NOT_FOUND error"
+  # evidence group 2: "You can allocate a MCPWM operator object by calling mcpwm_new_operator"
+  # main fact: "when there are no more free operators in the MCPWM group"
+
+- id: g030
+  question: "Датчик температури чипа показує значення, що відрізняється від кімнатної, а під час встановлення драйвер скаржиться на межі діапазону. У чому причина?"
+  lang: uk
+  type: factual
+  gold_sources:
+    - "docs/en/api-reference/peripherals/temp_sensor.rst > Temperature Sensor > Unexpected Behaviors"
+  must_include:
+    - ["temperature_sensor_config_t"]
+  reference_answer: "Датчик вбудований у чип, тому вимірює переважно температуру самого чипа, а не навколишнього середовища. Повідомлення про межі виникає через неправильну конфігурацію temperature_sensor_config_t: діапазон повністю поза межами або перетинає межу попередньо визначених діапазонів вимірювання."
+  absence_terms: []
+  notes: ""
+  # evidence group 1: "incorrect configuration of temperature_sensor_config_t as follow"
+  # main fact: "the temperature sensor is built inside the chip"
+
+- id: g032
+  question: "Does idf.py have a built-in command to flash a device over the network via TFTP?"
+  lang: en
+  type: unanswerable
+  gold_sources: []
+  must_include: []
+  reference_answer: "The documentation does not describe TFTP flashing in idf.py."
+  absence_terms: ["TFTP"]
+  notes: ""
+  # absence terms: TFTP (0 occurrences in 2819 sections)

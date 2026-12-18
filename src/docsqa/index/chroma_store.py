@@ -104,3 +104,16 @@ class ChromaStore:
 
     def count(self, name: str) -> int:
         return self.get_collection(name).count()
+
+    def all_ids(self, name: str) -> list[str]:
+        """All ids in the collection, fetched WITHOUT embeddings (stale-index guard)."""
+        col = self.get_collection(name)
+        out: list[str] = []
+        offset = 0
+        while True:
+            res = col.get(include=[], limit=1000, offset=offset)
+            out.extend(res["ids"])
+            if len(res["ids"]) < 1000:
+                break
+            offset += 1000
+        return out

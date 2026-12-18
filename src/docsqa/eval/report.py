@@ -40,11 +40,15 @@ def _fmt_ci(d: dict) -> str:
 
 
 def _per_question_values(run: dict, metric: str, mode: str) -> dict[str, float]:
+    """Per-question values for `metric`, skipping questions that do not have it
+    (e.g. allrecall@k exists only on multi questions — decision 28)."""
     out = {}
     for r in run["per_question"]:
         if r["type"] == "unanswerable":
             continue
-        out[r["id"]] = r["modes"][mode]["metrics"][metric]
+        m = r["modes"][mode]["metrics"]
+        if metric in m:
+            out[r["id"]] = m[metric]
     return out
 
 
@@ -149,17 +153,34 @@ def run_report(args) -> int:
             base_vals = _per_question_values(baseline, metric, mode)
             seed = first["metrics"].get("seed", 0)
             B = first["metrics"].get("B", 10000)
+            if not base_vals:
+                _err(
+                    f"metric {metric!r} exists for no question in baseline {args.baseline} "
+                    f"(mode={mode}) — nothing to compare"
+                )
+                return 1
             lines.append(
                 f"== paired bootstrap vs baseline {args.baseline} "
-                f"({metric}, mode={mode}, B={B}, seed={seed}) =="
+                f"({metric}, mode={mode}, B={B}, seed={seed}, "
+                f"n={len(base_vals)} questions with this metric) =="
             )
             n_compared = 0
             for r in runs:
                 if r["dir"] == baseline["dir"]:
                     continue
                 vals = _per_question_values(r, metric, mode)
+                # pair by question id over the questions that HAVE the metric in both runs
+                common = sorted(set(base_vals) & set(vals))
+                if not common:
+                    _err(
+                        f"metric {metric!r} exists for no common question between "
+                        f"{baseline['dir']} and {r['dir']} (mode={mode})"
+                    )
+                    return 1
+                a = {qid: base_vals[qid] for qid in common}
+                b = {qid: vals[qid] for qid in common}
                 try:
-                    pb = paired_bootstrap(base_vals, vals, B, seed)
+                    pb = paired_bootstrap(a, b, B, seed)
                 except ValueError as exc:
                     _err(f"cannot compare {r['dir']} with baseline: {exc}")
                     return 1
